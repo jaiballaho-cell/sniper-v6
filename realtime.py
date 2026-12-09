@@ -1,25 +1,27 @@
-# V6 REAL-TIME - Render Free + PumpPortal WebSocket
-import asyncio, websockets, json, requests, os, threading
+# V6.1 FIXED
+import asyncio, websockets, json, requests, os, threading, time
 from flask import Flask
-
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
 CHAT_ID = os.environ.get("CHAT_ID")
-
+print(f"DEBUG: BOT_TOKEN set? {bool(BOT_TOKEN)} CHAT_ID set? {bool(CHAT_ID)}", flush=True)
 app = Flask(__name__)
 @app.route("/")
 def home():
-    return "V6 REAL-TIME ON - Nakikinig sa Pump.fun"
+    return "V6.1 REAL-TIME ON"
 def run_flask():
     port = int(os.environ.get("PORT", 10000))
     app.run(host="0.0.0.0", port=port)
 threading.Thread(target=run_flask, daemon=True).start()
-
 def send(msg):
+    if not BOT_TOKEN or not CHAT_ID:
+        print("DEBUG: No BOT_TOKEN/CHAT_ID, hindi makapag-send", flush=True)
+        return
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
     try:
-        requests.post(url, json={"chat_id": CHAT_ID, "text": msg, "parse_mode": "HTML", "disable_web_page_preview": True}, timeout=10)
-    except: pass
-
+        r = requests.post(url, json={"chat_id": CHAT_ID, "text": msg, "parse_mode": "HTML", "disable_web_page_preview": True}, timeout=10)
+        print(f"DEBUG: Telegram send status {r.status_code}", flush=True)
+    except Exception as e:
+        print(f"DEBUG: Telegram send fail {e}", flush=True)
 def check_original(symbol):
     try:
         r = requests.get(f"https://api.dexscreener.com/latest/dex/search?q={symbol}", timeout=8).json()
@@ -29,7 +31,6 @@ def check_original(symbol):
             return False, f"COPYCAT: {len(same)} kapangalan"
     except: pass
     return True, "ORIGINAL"
-
 def check_axiom(mint):
     try:
         r = requests.get(f"https://api.rugcheck.xyz/v1/tokens/{mint}/report", timeout=10)
@@ -52,39 +53,36 @@ def check_axiom(mint):
         return {"liq": liq, "top10": top10, "score": score}, "PASS"
     except Exception as e:
         return None, str(e)
-
 async def listen():
     uri = "wss://pumpportal.fun/api/data"
-    async with websockets.connect(uri) as ws:
+    print("DEBUG: Connecting to PumpPortal...", flush=True)
+    async with websockets.connect(uri, ping_interval=20, ping_timeout=20) as ws:
+        print("DEBUG: Connected! Subscribing...", flush=True)
         await ws.send(json.dumps({"method": "subscribeNewToken"}))
-        print("V6 REAL-TIME ON - Nakikinig na...")
-        send("🟢 <b>V6 REAL-TIME ON! (Render)</b>\nNakikinig na ako sa Pump.fun via WebSocket. Pag may bagong token, 1 sec lang alert ko sayo.")
+        print("V6 REAL-TIME ON - Nakikinig na...", flush=True)
+        send("🟢 <b>V6.1 REAL-TIME ON! (Render)</b>\nNakikinig na ako sa Pump.fun via WebSocket.")
         async for msg in ws:
             try:
                 data = json.loads(msg)
                 mint = data.get("mint")
                 name = data.get("name", "?")
                 symbol = data.get("symbol", "?")
-                mc = float(data.get("marketCap", 0))
+                mc = float(data.get("marketCap", 0) or 0)
                 if not mint: continue
-                print(f"NEW: {symbol} MC ${mc:,.0f}")
+                print(f"NEW: {symbol} MC ${mc:,.0f}", flush=True)
                 if not (20000 <= mc <= 80000): continue
                 is_orig, reason = check_original(symbol)
-                if not is_orig:
-                    print(f"REJECT {symbol}: {reason}"); continue
+                if not is_orig: continue
                 rc, reason2 = check_axiom(mint)
-                if not rc:
-                    print(f"REJECT {symbol}: {reason2}"); continue
-                alert = f"⚡ <b>V6 REAL-TIME GEM! (1 sec lang!)</b>\n\n<b>{name} (${symbol})</b>\n\n✅ ORIGINAL: First Coin 🟢\n✅ MC: ${mc:,.0f}\n✅ Liquidity: ${rc['liq']:,.0f} (> $5k) 🟢\n✅ Top 10: {rc['top10']:.1f}% (< 25%) 🟢\n✅ Mint: NONE 🟢\n✅ RugCheck: {rc['score']} 🟢\n\n🎯 <b>TP1: 2x - Kuha PUHUNAN!</b>\n⛔ $2-$5 lang! Max 30 mins!\n\n📋 <code>{mint}</code>\n🔍 <a href='https://dexscreener.com/solana/{mint}'>DexScreener</a> | <a href='https://gmgn.ai/sol/token/{mint}'>GMGN</a>"
+                if not rc: continue
+                alert = f"⚡ <b>V6 REAL-TIME GEM!</b>\n\n<b>{name} (${symbol})</b>\n\n✅ MC: ${mc:,.0f}\n✅ Liq: ${rc['liq']:,.0f}\n✅ Top10: {rc['top10']:.1f}%\n\n📋 <code>{mint}</code>"
                 send(alert)
-                print(f"SENT V6: {symbol}")
             except Exception as e:
-                print(f"Error: {e}")
-
+                print(f"Error: {e}", flush=True)
 if __name__ == "__main__":
     while True:
         try:
             asyncio.run(listen())
-        except:
-            print("Reconnecting in 5s...")
-            import time; time.sleep(5)
+        except Exception as e:
+            print(f"Reconnecting in 5s... Error: {e}", flush=True)
+            time.sleep(5)
