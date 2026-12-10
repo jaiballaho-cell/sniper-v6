@@ -18,7 +18,7 @@ def send(msg):
         return
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
     try:
-        r = requests.post(url, json={"chat_id": CHAT_ID, "text": msg, "parse_mode": "HTML", "disable_web_page_preview": True}, timeout=10)
+        r = requests.post(url, json={"chat_id": CHAT_ID, "text": msg, "disable_web_page_preview": True}, timeout=10)
         print(f"DEBUG: Telegram send {r.status_code}", flush=True)
     except Exception as e:
         print(f"DEBUG: Telegram fail {e}", flush=True)
