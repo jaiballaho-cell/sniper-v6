@@ -102,7 +102,7 @@ async def listen():
         print("DEBUG: Connected! Subscribing...", flush=True)
         await ws.send(json.dumps({"method": "subscribeNewToken"}))
         print("V6 REAL-TIME ON - Nakikinig na...", flush=True)
-        send("🟢 V6.2.4 BALANCED ON! (Render)</b>\n70-90% Safe - Mas Marami Alert\nMC: $3k-$120k | Vol 1H > $300 | Top10 < 35% | LP 100%")
+        send("🟢 V6.2.4 BALANCED ON! (Render)\n70-90% Safe - Mas Marami Alert\nMC: $3k-$120k | Vol 1H > $300 | Top10 < 35% | LP 100%")
         async for msg in ws:
             try:
                 data = json.loads(msg)
