@@ -1,4 +1,5 @@
-# V6.2.6 BONDING CURVE FIX - Hindi na hihintayin DexScreener
+# V7.1 PUMPPORTAL-HEAVY - Super Fast, 2 Checks Only
+# 1. No Copycat Name+Symbol | 2. No Mint / No Freeze
 import asyncio, websockets, json, requests, os, threading, time
 from flask import Flask
 
@@ -8,7 +9,7 @@ CHAT_ID = os.environ.get("CHAT_ID")
 app = Flask(__name__)
 @app.route("/")
 def home():
-    return "V6.2.6 BONDING CURVE ON"
+    return "V7.1 PUMPPORTAL HEAVY ON"
 def run_flask():
     port = int(os.environ.get("PORT", 10000))
     app.run(host="0.0.0.0", port=port)
@@ -24,39 +25,50 @@ def send(msg):
     except Exception as e:
         print(f"DEBUG: Telegram fail {e}", flush=True)
 
-async def check_rug(mint):
-    # Gamitin natin asyncio.to_thread para hindi mag-block
-    def _check():
-        try:
-            r = requests.get(f"https://api.rugcheck.xyz/v1/tokens/{mint}/report", timeout=10)
-            if r.status_code != 200:
-                return None, "RugCheck fail - baka bagong-bago pa, wala pang data"
-            d = r.json()
-            if d.get("token", {}).get("mintAuthority"):
-                return None, "May Mint - REJECT"
-            if d.get("token", {}).get("freezeAuthority"):
-                return None, "May Freeze - REJECT"
-            holders = d.get("topHolders", [])
-            top10 = sum([h.get("pct",0) for h in holders[:10]]) if holders else 0
-            if top10 >= 50:
-                return None, f"Top10 {top10:.1f}% - concentrated"
-            score = d.get("score", 9999)
-            if score > 3000:
-                return None, f"Score {score} - mataas"
-            # BONDING CURVE: Wag na i-require LP 80% dito, kasi wala pang LP!
-            # Bonding curve pa lang, kaya LP check, SKIP muna
-            return {"top10": top10, "score": score}, "PASS"
-        except Exception as e:
-            return None, str(e)
-    return await asyncio.to_thread(_check)
+# ===== CHECK 1: NO COPYCAT NAME + SYMBOL =====
+def check_no_copycat(name, symbol, mint):
+    try:
+        r = requests.get(f"https://api.dexscreener.com/latest/dex/search?q={symbol}", timeout=8).json()
+        pairs = r.get("pairs", [])
+        for p in pairs:
+            bt = p.get("baseToken", {})
+            if bt.get("address","").lower() == mint.lower():
+                continue
+            same_symbol = bt.get("symbol","").upper() == symbol.upper()
+            same_name = bt.get("name","").upper().strip() == name.upper().strip()
+            if same_symbol and same_name:
+                return False, f"COPYCAT: May kapareho na {bt.get('name')} ({bt.get('symbol')})"
+        return True, "ORIGINAL - Walang kapareho"
+    except Exception as e:
+        # Pag nag-fail yung check, PASS muna - ayaw natin ma-miss yung early kasi lang nag-error si DexScreener
+        print(f"DEBUG: Copycat check fail {e} - PASS muna", flush=True)
+        return True, "ORIGINAL PASS (check fail)"
+
+# ===== CHECK 2: NO MINT / NO FREEZE LANG =====
+def check_mint_freeze(mint):
+    try:
+        r = requests.get(f"https://api.rugcheck.xyz/v1/tokens/{mint}/report", timeout=8)
+        if r.status_code != 200:
+            # Wala pang RugCheck data = super early = PASS muna
+            # Kasi yung bagong-bago, wala talagang data sa unang 2 sec
+            return True, "SUPER EARLY - Wala pang RugCheck, PASS muna"
+        d = r.json()
+        if d.get("token", {}).get("mintAuthority"):
+            return False, "May Mint Authority - REJECT"
+        if d.get("token", {}).get("freezeAuthority"):
+            return False, "May Freeze Authority - REJECT"
+        return True, "No Mint / No Freeze - SAFE"
+    except Exception as e:
+        print(f"DEBUG: Mint check fail {e} - PASS muna", flush=True)
+        return True, "PASS (check fail)"
 
 async def listen():
     uri = "wss://pumpportal.fun/api/data"
     print("DEBUG: Connecting...", flush=True)
     async with websockets.connect(uri, ping_interval=20, ping_timeout=20) as ws:
         await ws.send(json.dumps({"method": "subscribeNewToken"}))
-        print("V6 REAL-TIME ON...", flush=True)
-        send("V6.2.6 BONDING CURVE FIX ON! (Render)\nHindi na hihintayin DexScreener\nMC $1k-$120k | Top10 < 50% | No Mint/Freeze\nBonding Curve pa lang, alert na!")
+        print("V7.1 REAL-TIME ON...", flush=True)
+        send("V7.1 PUMPPORTAL HEAVY ON! (Render)\nSuper Fast - 2 Checks Only\n1. No Copycat Name+Symbol\n2. No Mint / No Freeze\nWalang LP, Walang Vol - Ikaw pinaka-una!")
         async for msg in ws:
             try:
                 data = json.loads(msg)
@@ -65,28 +77,14 @@ async def listen():
                     continue
                 name = data.get("name", "?")
                 symbol = data.get("symbol", "?")
-                mc = float(data.get("marketCap", 0) or 0)
-                print(f"NEW: {name} ({symbol}) MC ${mc:,.0f}", flush=True)
-                if not (1000 <= mc <= 120000):
-                    print(f"SKIP {symbol}: MC ${mc:,.0f} out of range", flush=True)
+                print(f"NEW: {name} ({symbol}) - Checking...", flush=True)
+                # Hintay 2 sec lang - para lang magka-RugCheck data ng konti, pero mabilis pa rin
+                await asyncio.sleep(2)
+                # CHECK 1 - Copycat
+                ok1, reason1 = await asyncio.to_thread(check_no_copycat, name, symbol, mint)
+                if not ok1:
+                    print(f"REJECT {symbol}: {reason1}", flush=True)
                     continue
-                # Hintay 5 sec lang, hindi 20 sec, at hindi blocking
-                await asyncio.sleep(5)
-                rc, reason = await check_rug(mint)
-                if not rc:
-                    print(f"REJECT {symbol}: {reason}", flush=True)
-                    continue
-                # PASADO!
-                alert = f"V6.2.6 NEW PAIR - BONDING CURVE!\n\n{name} (${symbol})\nMC: ${mc:,.0f}\nTop10: {rc['top10']:.1f}%\nRugCheck: {rc['score']}\nNo Mint / No Freeze\nBonding Curve pa lang - MAAGA PA!\n\nTP1: 2x - Kuha PUHUNAN agad!\n$2-$5 lang! Max 30 mins!\n\n{mint}\n\nhttps://dexscreener.com/solana/{mint}\nhttps://gmgn.ai/sol/token/{mint}\nhttps://pump.fun/coin/{mint}"
-                send(alert)
-                print(f"PASS: {symbol} - SENT!", flush=True)
-            except Exception as e:
-                print(f"Error: {e}", flush=True)
-
-if __name__ == "__main__":
-    while True:
-        try:
-            asyncio.run(listen())
-        except Exception as e:
-            print(f"Reconnecting in 5s... {e}", flush=True)
-            time.sleep(5)
+                # CHECK 2 - Mint / Freeze
+                ok2, reason2 = await asyncio.to_thread(check_mint_freeze, mint)
+                if not
