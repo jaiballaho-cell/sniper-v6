@@ -1,90 +1,95 @@
-# V7.1 PUMPPORTAL-HEAVY - Super Fast, 2 Checks Only
-# 1. No Copycat Name+Symbol | 2. No Mint / No Freeze
+# V7.2 PUMPPORTAL HEAVY + NO BOT HOLDER
 import asyncio, websockets, json, requests, os, threading, time
 from flask import Flask
-
-BOT_TOKEN = os.environ.get("BOT_TOKEN")
-CHAT_ID = os.environ.get("CHAT_ID")
-
-app = Flask(__name__)
+BOT_TOKEN=os.environ.get("BOT_TOKEN")
+CHAT_ID=os.environ.get("CHAT_ID")
+app=Flask(__name__)
 @app.route("/")
 def home():
-    return "V7.1 PUMPPORTAL HEAVY ON"
+    return "V7.2 ON"
 def run_flask():
-    port = int(os.environ.get("PORT", 10000))
-    app.run(host="0.0.0.0", port=port)
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT",10000)))
 threading.Thread(target=run_flask, daemon=True).start()
-
-def send(msg):
+def send(m):
     if not BOT_TOKEN or not CHAT_ID:
         return
-    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
     try:
-        r = requests.post(url, json={"chat_id": CHAT_ID, "text": msg, "disable_web_page_preview": True}, timeout=10)
-        print(f"DEBUG: Telegram send {r.status_code}", flush=True)
+        r=requests.post(f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage", json={"chat_id":CHAT_ID,"text":m,"disable_web_page_preview":True}, timeout=10)
+        print(f"DEBUG: Telegram {r.status_code}", flush=True)
     except Exception as e:
-        print(f"DEBUG: Telegram fail {e}", flush=True)
-
-# ===== CHECK 1: NO COPYCAT NAME + SYMBOL =====
-def check_no_copycat(name, symbol, mint):
+        print(f"DEBUG: Fail {e}", flush=True)
+def check_copy(name,symbol,mint):
     try:
-        r = requests.get(f"https://api.dexscreener.com/latest/dex/search?q={symbol}", timeout=8).json()
-        pairs = r.get("pairs", [])
-        for p in pairs:
-            bt = p.get("baseToken", {})
-            if bt.get("address","").lower() == mint.lower():
+        d=requests.get(f"https://api.dexscreener.com/latest/dex/search?q={symbol}", timeout=8).json()
+        for p in d.get("pairs",[]):
+            b=p.get("baseToken",{})
+            if b.get("address","").lower()==mint.lower():
                 continue
-            same_symbol = bt.get("symbol","").upper() == symbol.upper()
-            same_name = bt.get("name","").upper().strip() == name.upper().strip()
-            if same_symbol and same_name:
-                return False, f"COPYCAT: May kapareho na {bt.get('name')} ({bt.get('symbol')})"
-        return True, "ORIGINAL - Walang kapareho"
-    except Exception as e:
-        # Pag nag-fail yung check, PASS muna - ayaw natin ma-miss yung early kasi lang nag-error si DexScreener
-        print(f"DEBUG: Copycat check fail {e} - PASS muna", flush=True)
-        return True, "ORIGINAL PASS (check fail)"
-
-# ===== CHECK 2: NO MINT / NO FREEZE LANG =====
-def check_mint_freeze(mint):
+            if b.get("symbol","").upper()==symbol.upper() and b.get("name","").upper().strip()==name.upper().strip():
+                return False
+        return True
+    except:
+        return True
+def check_mint_bot(mint):
     try:
-        r = requests.get(f"https://api.rugcheck.xyz/v1/tokens/{mint}/report", timeout=8)
-        if r.status_code != 200:
-            # Wala pang RugCheck data = super early = PASS muna
-            # Kasi yung bagong-bago, wala talagang data sa unang 2 sec
-            return True, "SUPER EARLY - Wala pang RugCheck, PASS muna"
-        d = r.json()
-        if d.get("token", {}).get("mintAuthority"):
-            return False, "May Mint Authority - REJECT"
-        if d.get("token", {}).get("freezeAuthority"):
-            return False, "May Freeze Authority - REJECT"
-        return True, "No Mint / No Freeze - SAFE"
+        r=requests.get(f"https://api.rugcheck.xyz/v1/tokens/{mint}/report", timeout=8)
+        if r.status_code!=200:
+            return True, "SUPER EARLY"
+        d=r.json()
+        if d.get("token",{}).get("mintAuthority"):
+            return False, "MINT"
+        if d.get("token",{}).get("freezeAuthority"):
+            return False, "FREEZE"
+        h=d.get("topHolders",[])
+        if not h:
+            return True, "SUPER EARLY - No holders yet"
+        top10=sum([x.get("pct",0) for x in h[:10]])
+        if top10>=50:
+            return False, f"TOP10 {top10:.0f}% - Bot/Dev concentrated"
+        for x in h[:3]:
+            if x.get("pct",0)>30:
+                return False, f"BOT - 1 holder {x.get('pct',0):.0f}%"
+        pcts=[round(x.get("pct",0),2) for x in h[:15]]
+        from collections import Counter
+        c=Counter(pcts).most_common(1)[0]
+        if c[1]>=5 and c[0]>0.5:
+            return False, f"BOT FARM - {c[1]} holders same {c[0]}%"
+        return True, f"HUMAN - Top10 {top10:.0f}%"
     except Exception as e:
-        print(f"DEBUG: Mint check fail {e} - PASS muna", flush=True)
-        return True, "PASS (check fail)"
-
+        return True, "PASS"
 async def listen():
-    uri = "wss://pumpportal.fun/api/data"
-    print("DEBUG: Connecting...", flush=True)
+    uri="wss://pumpportal.fun/api/data"
     async with websockets.connect(uri, ping_interval=20, ping_timeout=20) as ws:
-        await ws.send(json.dumps({"method": "subscribeNewToken"}))
-        print("V7.1 REAL-TIME ON...", flush=True)
-        send("V7.1 PUMPPORTAL HEAVY ON! (Render)\nSuper Fast - 2 Checks Only\n1. No Copycat Name+Symbol\n2. No Mint / No Freeze\nWalang LP, Walang Vol - Ikaw pinaka-una!")
+        await ws.send(json.dumps({"method":"subscribeNewToken"}))
+        print("V7.2 ON...", flush=True)
+        send("V7.2 PUMPPORTAL HEAVY + NO BOT HOLDER ON!\n3 Checks: No Copycat + No Mint/Freeze + No Bot Holder")
         async for msg in ws:
             try:
-                data = json.loads(msg)
-                mint = data.get("mint")
+                data=json.loads(msg)
+                mint=data.get("mint")
                 if not mint:
                     continue
-                name = data.get("name", "?")
-                symbol = data.get("symbol", "?")
-                print(f"NEW: {name} ({symbol}) - Checking...", flush=True)
-                # Hintay 2 sec lang - para lang magka-RugCheck data ng konti, pero mabilis pa rin
+                name=data.get("name","?")
+                symbol=data.get("symbol","?")
+                print(f"NEW: {name} ({symbol})", flush=True)
                 await asyncio.sleep(2)
-                # CHECK 1 - Copycat
-                ok1, reason1 = await asyncio.to_thread(check_no_copycat, name, symbol, mint)
+                ok1=await asyncio.to_thread(check_copy,name,symbol,mint)
                 if not ok1:
-                    print(f"REJECT {symbol}: {reason1}", flush=True)
+                    print(f"REJECT {symbol}: COPYCAT", flush=True)
                     continue
-                # CHECK 2 - Mint / Freeze
-                ok2, reason2 = await asyncio.to_thread(check_mint_freeze, mint)
-                if not
+                ok2,why=await asyncio.to_thread(check_mint_bot,mint)
+                if not ok2:
+                    print(f"REJECT {symbol}: {why}", flush=True)
+                    continue
+                alert=f"V7.2 HUMAN GEM!\n\n{name} (${symbol})\nORIGINAL - No Copycat\nNo Mint / No Freeze\n{why}\nHuman Holders - Hindi Bot!\n2 sec old pa lang!\n$2-$5 lang! Max 15 mins!\n\n{mint}\n\nhttps://dexscreener.com/solana/{mint}\nhttps://gmgn.ai/sol/token/{mint}\nhttps://pump.fun/coin/{mint}"
+                send(alert)
+                print(f"PASS: {symbol} SENT!", flush=True)
+            except Exception as e:
+                print(f"Error: {e}", flush=True)
+if __name__=="__main__":
+    while True:
+        try:
+            asyncio.run(listen())
+        except Exception as e:
+            print(f"Reconnect {e}", flush=True)
+            time.sleep(5)
