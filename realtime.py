@@ -1,9 +1,11 @@
-# V11.6.6 BONDING $1M HUNTER - COPY PASTE BUO SA realtime_bonding.py
+# V11.6.6 FINAL FIXED BUO - COPY PASTE BUO SA realtime_bonding.py
 # HINDI PANG-MIGRATED. PANG-BONDING LANG. MC 5k-40k. 5-15 mins old.
 # 9 CHECKS: Pag 7/9 pumasa, send "⚠️ $1M POTENTIAL"
 # Pag 4-6 pumasa, WATCHLIST lang, hindi send para hindi ka ma-spam
 # Pag 0-3 pumasa, SKIP
 # HONEST: Hindi 100% na mag-$1M. 2-3% chance lang, pero 20x mas mataas kesa random.
+# FIXED #1: dex pumpfun (walang dot) + pump.fun (may dot) parehong tanggap
+# FIXED #2: Dev History pag walang creator, -1 = WARNING, hindi +1
 
 import requests
 import os
@@ -20,7 +22,7 @@ app = Flask(__name__)
 
 @app.route("/")
 def home():
-    return "V11.6.6 BONDING $1M HUNTER ON"
+    return "V11.6.6 FINAL FIXED ON"
 
 def run_flask():
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000)))
@@ -28,9 +30,9 @@ def run_flask():
 threading.Thread(target=run_flask, daemon=True).start()
 
 STATS = Counter()
-SEEN = {}  # mint -> last check time
-HIST = {}  # mint -> {first_time, first_holders, first_vol, first_top10, last_time}
-SENT = set()  # mint na na-send na as $1M POTENTIAL, para hindi paulit-ulit
+SEEN = {}
+HIST = {}
+SENT = set()
 
 def send(m):
     if not BOT_TOKEN or not CHAT_ID:
@@ -82,8 +84,9 @@ def get_smart_count(mint):
         return 0, "Smart: Fail"
 
 def get_dev_history(creator):
+    # FIXED #2: Pag walang creator, -1 na, hindi 0, para hindi siya magka-+1 ng libre
     if not creator:
-        return 0, "Dev History: No creator"
+        return -1, "Dev History: No creator - WARNING"
     try:
         r = requests.get(
             f"https://frontend-api-v3.pump.fun/coins/user-created?address={creator}&offset=0&limit=20",
@@ -91,19 +94,16 @@ def get_dev_history(creator):
             timeout=10,
         )
         if r.status_code != 200:
-            return 0, "Dev History: No data"
+            return -1, "Dev History: No data - WARNING"
         coins = r.json() or []
         return len(coins), f"Dev History {len(coins)} coins"
     except Exception:
-        return 0, "Dev History: Fail"
+        return -1, "Dev History: Fail - WARNING"
 
 def check_bonding_coin(mint, pair):
-    # Returns (score, max_score, details_list)
     score = 0
     details = []
     now = time.time()
-
-    # GMGN data - Holders, Top10, Dev, Bundles, Fresh
     g = get_gmgn(mint)
     if not g:
         return 0, 9, ["GMGN: No data - SKIP"]
@@ -121,8 +121,9 @@ def check_bonding_coin(mint, pair):
     sniper = float(g.get("sniper_count", 0) or 0)
     fresh = float(g.get("fresh_wallet_count", 0) or 0)
     fresh_pct = ((sniper + fresh) / holders * 100) if holders > 0 else 0
+    # FIXED #3: Nilagay ko na yung fresh_pct sa details para makita mo, hindi sayang
+    details.append(f"ℹ️ Fresh/Sniper {fresh_pct:.1f}% (info lang, hindi kasama sa 9 checks)")
 
-    # DEX data - MC, Vol, Buys/Sells, Website+X
     mc = float(pair.get("fdv", 0) or pair.get("marketCap", 0) or 0)
     vol_h1 = float((pair.get("volume", {}) or {}).get("h1", 0) or 0)
     txns = (pair.get("txns", {}) or {}).get("h1", {}) or {}
@@ -134,44 +135,40 @@ def check_bonding_coin(mint, pair):
     has_x = any(str(s.get("type", "")).lower() in ("twitter", "x") for s in socials)
     has_web = len(websites) > 0
 
-    # --- CHECK 1: Dev <5% at hindi nagbebenta ---
-    # Dev holding lang yung kaya natin i-check dito, yung "hindi nagbebenta" nasa GMGN sells ni Dev
-    # Pag Dev >5%, -1 agad
+    # CHECK 1: Dev <5%
     if dev_pct <= 5:
         score += 1
         details.append(f"✅ [1/9] Dev {dev_pct:.1f}% (<5%)")
     else:
         details.append(f"❌ [1/9] Dev {dev_pct:.1f}% (>5%)")
 
-    # --- CHECK 2: Bundles <15% ---
+    # CHECK 2: Bundles <15%
     if bundle_pct <= 15:
         score += 1
         details.append(f"✅ [2/9] Bundles {bundle_pct:.1f}% (<15%)")
     else:
         details.append(f"❌ [2/9] Bundles {bundle_pct:.1f}% (>15%)")
 
-    # --- CHECK 3: Dev History 0-3 coins ---
+    # CHECK 3: Dev History - FIXED #2
     dev_count, dev_msg = get_dev_history(creator)
-    if dev_count <= 3:
+    if dev_count == -1:
+        details.append("⚠️ [3/9] Dev History UNKNOWN - WARNING, 0 points")
+    elif dev_count <= 3:
         score += 1
         details.append(f"✅ [3/9] Dev History {dev_count} coins (0-3)")
     else:
         details.append(f"❌ [3/9] Dev History {dev_count} coins (>3)")
 
-    # --- VELOCITY CHECKS: Kailangan ng 2 snapshots, 5 mins apart ---
-    # Pag first sight pa lang, save mo lang, hindi mo pa siya i-score ng velocity
+    # VELOCITY: Kailangan ng 2 snapshots, 5 mins apart
     if mint not in HIST:
         HIST[mint] = {"first_time": now, "first_holders": holders, "first_vol": vol_h1, "first_top10": top10}
-        # Sa first sight, 3 checks pa lang yung kaya mo i-score, kaya return mo muna ng WATCH
         return score, 9, details + ["⏳ First sight - save lang, balikan after 5 mins para ma-check Velocity"]
-
     h = HIST[mint]
     elapsed = now - h["first_time"]
-    # Pag <5 mins pa, hindi mo pa ma-check yung velocity, wait ka pa
     if elapsed < 300:
         return score, 9, details + [f"⏳ {int(elapsed)}s pa lang, wait pa ng {int(300-elapsed)}s para ma-check Velocity"]
 
-    # --- CHECK 4: Holder Growth +20 in 5 mins ---
+    # CHECK 4: Holder Growth +20 in 5 mins
     growth = holders - h["first_holders"]
     if growth >= 20:
         score += 1
@@ -179,7 +176,7 @@ def check_bonding_coin(mint, pair):
     else:
         details.append(f"❌ [4/9] Holder Growth +{growth} in {int(elapsed/60)} mins (<+20)")
 
-    # --- CHECK 5: Vol Acceleration - Vol dumoble in 5 mins ---
+    # CHECK 5: Vol Acceleration 2x
     first_vol = h["first_vol"] or 1
     vol_mult = vol_h1 / first_vol if first_vol > 0 else 0
     if vol_mult >= 2.0:
@@ -188,7 +185,7 @@ def check_bonding_coin(mint, pair):
     else:
         details.append(f"❌ [5/9] Vol {vol_mult:.1f}x in {int(elapsed/60)} mins (<2x)")
 
-    # --- CHECK 6: Smart Wallets 3+ ---
+    # CHECK 6: Smart 3+
     smart_count, smart_msg = get_smart_count(mint)
     if smart_count >= 3:
         score += 1
@@ -196,7 +193,7 @@ def check_bonding_coin(mint, pair):
     else:
         details.append(f"❌ [6/9] Smart {smart_count} wallets (<3)")
 
-    # --- CHECK 7: Buys 70% / Sells 30% - Real Sells, hindi honeypot, hindi dump ---
+    # CHECK 7: Buys 70% / Sells 30%
     total_tx = buys + sells
     sell_ratio = (sells / total_tx * 100) if total_tx > 0 else 0
     if sells > 0 and 15 <= sell_ratio <= 40:
@@ -205,30 +202,26 @@ def check_bonding_coin(mint, pair):
     else:
         details.append(f"❌ [7/9] Buys {buys} Sells {sells} SellRatio {sell_ratio:.0f}% (need 15-40%)")
 
-    # --- CHECK 8: Website + X (proxy sa X Mentions) ---
-    # DexScreener hindi nagbibigay ng X Mentions count, kaya Website+X na lang yung proxy natin
-    # Pag may Website+X siya sa bonding pa lang, ibig sabihin seryoso siya, may community na siya
+    # CHECK 8: Website + X
     if has_web and has_x:
         score += 1
-        details.append(f"✅ [8/9] Website + X meron (proxy sa X Mentions)")
+        details.append("✅ [8/9] Website + X meron")
     else:
         details.append(f"❌ [8/9] Website {has_web} X {has_x} (need both)")
 
-    # --- CHECK 9: Top10 bumababa ---
+    # CHECK 9: Top10 bumababa
     first_top10 = h["first_top10"]
     if top10 < first_top10:
         score += 1
-        details.append(f"✅ [9/9] Top10 {first_top10:.1f}% -> {top10:.1f}% (bumababa, distributing)")
+        details.append(f"✅ [9/9] Top10 {first_top10:.1f}% -> {top10:.1f}% (bumababa)")
     else:
-        details.append(f"❌ [9/9] Top10 {first_top10:.1f}% -> {top10:.1f}% (tumataas, whale accumulating)")
+        details.append(f"❌ [9/9] Top10 {first_top10:.1f}% -> {top10:.1f}% (tumataas)")
 
-    # Update HIST para sa next check - para tuloy-tuloy yung velocity tracking
     HIST[mint] = {"first_time": now, "first_holders": holders, "first_vol": vol_h1, "first_top10": top10}
     return score, 9, details
 
 def scan_once():
     try:
-        # BONDING LANG: DexScreener search, pero pump.fun dexId lang, hindi PumpSwap
         try:
             d = requests.get("https://api.dexscreener.com/latest/dex/search?q=pump", timeout=10, headers={"User-Agent": "Mozilla/5.0"}).json()
         except Exception as e:
@@ -237,17 +230,15 @@ def scan_once():
         pairs = d.get("pairs", []) or []
         for p in pairs:
             dex = str(p.get("dexId", "")).lower()
-            # BONDING LANG: pump.fun lang, hindi pumpswap
-            if dex != "pump.fun":
+            # FIXED #1: pumpfun (walang dot) + pump.fun (may dot) parehong tanggap
+            if dex not in ("pumpfun", "pump.fun"):
                 continue
             mint = (p.get("baseToken", {}) or {}).get("address", "")
             if not mint or mint in SENT:
                 continue
-            # MC 5k-40k lang - yung $1M Hunter range
             mc_pre = float(p.get("fdv", 0) or p.get("marketCap", 0) or 0)
             if mc_pre < 5000 or mc_pre > 40000:
                 continue
-            # Throttle: 1 min lang per coin para hindi ka ma-rate limit
             now = time.time()
             if mint in SEEN and now - SEEN[mint] < 60:
                 continue
@@ -256,12 +247,10 @@ def scan_once():
             name = (p.get("baseToken", {}) or {}).get("name", "")
             symbol = (p.get("baseToken", {}) or {}).get("symbol", "")
             score, max_score, details = check_bonding_coin(mint, p)
-            # Pag first sight pa lang, hindi mo pa siya i-send, hintayin mo 5 mins
             if any("First sight" in x or "wait pa" in x for x in details):
                 print(f"WATCH {symbol} MC {mc_pre:.0f} Score {score}/9 - First sight, wait 5 mins", flush=True)
                 continue
             print(f"CHECK {symbol} MC {mc_pre:.0f} Score {score}/9", flush=True)
-            # 7/9 pumasa = $1M POTENTIAL, send!
             if score >= 7:
                 SENT.add(mint)
                 STATS["confirmed"] += 1
@@ -277,8 +266,8 @@ def scan_once():
         print(f"Scan fail {e}", flush=True)
 
 def main_loop():
-    send("V11.6.6 BONDING $1M HUNTER ON! MC 5k-40k | 7/9 = $1M POTENTIAL")
-    print("V11.6.6 BONDING $1M HUNTER ON - Scanner running", flush=True)
+    send("V11.6.6 FINAL FIXED ON! MC 5k-40k | 7/9 = $1M POTENTIAL")
+    print("V11.6.6 FINAL FIXED ON - Scanner running", flush=True)
     while True:
         scan_once()
         time.sleep(60)
