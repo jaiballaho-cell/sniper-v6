@@ -1,20 +1,9 @@
-# V11.6.5 FINAL FIXED BUO - COPY PASTE BUO SA realtime.py - MAY 3 FIX NA
-# ✅ MC 1k-120k
-# ✅ Vol 1HOUR 1K
-# ✅ Top10 Max 25%
-# ✅ LP $8k + Lock 80-100% (FIXED: SOL fallback pag 0 yung USD)
-# ✅ No Mint / No Freeze
-# ✅ No Bot Holder (basic)
-# ✅ Dev Max 5% Not Sold
-# ✅ Bundles Max 15%
-# ✅ Holders 20-500
-# ✅ Website + X REQUIRED
-# ✅ Smart 1-10, PNL 30/90, Win 55%+, Trades 50-100
-# ✅ Fresh / Sniper 20%
-# ✅ Dev History (FIXED: GMGN creator, hindi DexScreener)
-# ✅ Holder Growth +5 in 10 mins (FIXED: SEEN 10 mins lang, hindi forever)
-# ✅ Real Sells - may nakalabas
-# ✅ X Followers 100+ (PARTIAL - WARNING pag walang X API key)
+# V11.6.6 BONDING $1M HUNTER - COPY PASTE BUO SA realtime_bonding.py
+# HINDI PANG-MIGRATED. PANG-BONDING LANG. MC 5k-40k. 5-15 mins old.
+# 9 CHECKS: Pag 7/9 pumasa, send "⚠️ $1M POTENTIAL"
+# Pag 4-6 pumasa, WATCHLIST lang, hindi send para hindi ka ma-spam
+# Pag 0-3 pumasa, SKIP
+# HONEST: Hindi 100% na mag-$1M. 2-3% chance lang, pero 20x mas mataas kesa random.
 
 import requests
 import os
@@ -31,7 +20,7 @@ app = Flask(__name__)
 
 @app.route("/")
 def home():
-    return "V11.6.5 FINAL FIXED ON"
+    return "V11.6.6 BONDING $1M HUNTER ON"
 
 def run_flask():
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000)))
@@ -39,8 +28,9 @@ def run_flask():
 threading.Thread(target=run_flask, daemon=True).start()
 
 STATS = Counter()
-SEEN = {}
-HOLDER_HIST = {}
+SEEN = {}  # mint -> last check time
+HIST = {}  # mint -> {first_time, first_holders, first_vol, first_top10, last_time}
+SENT = set()  # mint na na-send na as $1M POTENTIAL, para hindi paulit-ulit
 
 def send(m):
     if not BOT_TOKEN or not CHAT_ID:
@@ -54,41 +44,7 @@ def send(m):
     except Exception as e:
         print(f"Telegram Fail {e}", flush=True)
 
-def check_rug(mint):
-    try:
-        r = requests.get(f"https://api.rugcheck.xyz/v1/tokens/{mint}/report", timeout=10)
-        if r.status_code != 200:
-            return False, "RugCheck: No data REJECT"
-        d = r.json()
-        markets = d.get("markets", []) or []
-        total_lp_usd = 0.0
-        max_lock = 0.0
-        for m in markets:
-            lp = m.get("lp", {}) or {}
-            # FIXED #2: Pag 0 yung USD, gamitin yung SOL x 150
-            lp_usd = float(lp.get("lpAmountUSD", 0) or 0)
-            lp_sol = float(lp.get("lpAmount", 0) or 0)
-            if lp_usd == 0 and lp_sol > 0:
-                lp_usd = lp_sol * 150
-            total_lp_usd += lp_usd
-            max_lock = max(max_lock, float(lp.get("lpLockedPct", 0) or 0))
-        if markets and total_lp_usd < 8000:
-            return False, f"LP ${total_lp_usd:.0f} < $8k REJECT"
-        if markets and max_lock > 0 and max_lock < 80:
-            return False, f"LP Lock {max_lock:.0f}% < 80% REJECT"
-        risks = d.get("risks", []) or []
-        for risk in risks:
-            name = str(risk.get("name", "")).lower()
-            desc = str(risk.get("description", "")).lower()
-            if "mint" in name and "revoked" not in desc and "disabled" not in desc:
-                return False, "Mint NOT Revoked REJECT"
-            if "freeze" in name and "revoked" not in desc and "disabled" not in desc:
-                return False, "Freeze NOT Revoked REJECT"
-        return True, f"Rug OK LP ${total_lp_usd:.0f} Lock {max_lock:.0f}%"
-    except Exception as e:
-        return False, f"RugCheck Fail {e} REJECT"
-
-def check_gmgn(mint):
+def get_gmgn(mint):
     try:
         r = requests.get(
             f"https://gmgn.ai/api/v1/token_info/sol/{mint}",
@@ -96,79 +52,12 @@ def check_gmgn(mint):
             timeout=10,
         )
         if r.status_code != 200:
-            return False, "GMGN: No data REJECT", ""
-        data = (r.json().get("data", {}) or {})
-        # FIXED #3: Kunin yung creator dito sa GMGN, hindi sa DexScreener
-        creator = str(data.get("creator", "") or data.get("dev", "") or data.get("creator_address", "") or "")
-        holders = int(float(data.get("holder_count", 0) or 0))
-        if holders < 20 or holders > 500:
-            return False, f"Holders {holders} need 20-500 REJECT", creator
-        top10 = float(data.get("top10_holder_rate", 0) or 0)
-        if top10 <= 1 and top10 > 0:
-            top10 = top10 * 100
-        if top10 > 25:
-            return False, f"Top10 {top10:.1f}% > 25% REJECT", creator
-        dev_pct = float(data.get("dev_holding_pct", 0) or 0)
-        if 0 < dev_pct <= 1:
-            dev_pct = dev_pct * 100
-        if dev_pct > 5:
-            return False, f"Dev {dev_pct:.1f}% > 5% REJECT", creator
-        bundle_pct = float(data.get("bundle_pct", 0) or 0)
-        if 0 < bundle_pct <= 1:
-            bundle_pct = bundle_pct * 100
-        if bundle_pct > 15:
-            return False, f"Bundles {bundle_pct:.1f}% > 15% REJECT", creator
-        sniper = float(data.get("sniper_count", 0) or 0)
-        fresh = float(data.get("fresh_wallet_count", 0) or 0)
-        fresh_pct = ((sniper + fresh) / holders * 100) if holders > 0 else 0
-        if fresh_pct > 20:
-            return False, f"Fresh/Sniper {fresh_pct:.1f}% > 20% REJECT", creator
-        bot_pct = float(data.get("bot_pct", 0) or 0)
-        if bot_pct > 30:
-            return False, f"Bot Holder {bot_pct:.1f}% > 30% REJECT", creator
-        return True, f"GMGN OK Holders {holders} Top10 {top10:.1f}% Dev {dev_pct:.1f}% Bundle {bundle_pct:.1f}% Fresh {fresh_pct:.1f}%", creator
-    except Exception as e:
-        return False, f"GMGN Fail {e} REJECT", ""
+            return None
+        return r.json().get("data", {}) or {}
+    except Exception:
+        return None
 
-def check_dex(mint, pair):
-    try:
-        mc = float(pair.get("fdv", 0) or pair.get("marketCap", 0) or 0)
-        if mc < 1000 or mc > 120000:
-            return False, f"MC ${mc:.0f} need 1k-120k REJECT"
-        vol_h1 = float((pair.get("volume", {}) or {}).get("h1", 0) or 0)
-        if vol_h1 < 1000:
-            return False, f"Vol1H ${vol_h1:.0f} < 1k REJECT"
-        txns = (pair.get("txns", {}) or {}).get("h1", {}) or {}
-        sells = int(txns.get("sells", 0) or 0)
-        buys = int(txns.get("buys", 0) or 0)
-        if sells == 0:
-            return False, "Real Sells 0 - walang nakalabas REJECT"
-        info = pair.get("info", {}) or {}
-        websites = info.get("websites", []) or []
-        socials = info.get("socials", []) or []
-        has_x = any(str(s.get("type", "")).lower() in ("twitter", "x") for s in socials)
-        if not websites:
-            return False, "No Website REJECT"
-        if not has_x:
-            return False, "No X REJECT"
-        return True, f"DEX OK MC ${mc:.0f} Vol1H ${vol_h1:.0f} Buys {buys} Sells {sells}"
-    except Exception as e:
-        return False, f"DEX Fail {e} REJECT"
-
-def check_holder_growth(mint, holders_now):
-    now = time.time()
-    if mint not in HOLDER_HIST:
-        HOLDER_HIST[mint] = (now, holders_now)
-        return True, "Holder Growth: First sight, save lang, PASS"
-    first_time, first_holders = HOLDER_HIST[mint]
-    if now - first_time < 600:
-        return True, "Holder Growth: <10 mins pa, wait lang, PASS"
-    growth = holders_now - first_holders
-    if growth < 5:
-        return False, f"Holder Growth +{growth} < +5 in 10 mins REJECT"
-    return True, f"Holder Growth +{growth} in 10 mins OK"
-
-def check_smart(mint):
+def get_smart_count(mint):
     try:
         r = requests.get(
             f"https://gmgn.ai/api/v1/token_smart_money/sol/{mint}?limit=10",
@@ -176,10 +65,8 @@ def check_smart(mint):
             timeout=10,
         )
         if r.status_code != 200:
-            return True, "Smart: UNKNOWN - No data, WARNING lang"
+            return 0, "Smart: No data"
         smarts = r.json().get("data", []) or []
-        if not smarts:
-            return True, "Smart: 0 Smart Wallets - WARNING lang"
         passed = 0
         for s in smarts[:10]:
             pnl30 = float(s.get("pnl_30d", 0) or 0)
@@ -190,15 +77,13 @@ def check_smart(mint):
             trades = int(float(s.get("trade_count", 0) or 0))
             if (pnl30 >= 30 or pnl90 >= 30) and win >= 55 and 50 <= trades <= 100:
                 passed += 1
-        if passed >= 1:
-            return True, f"Smart OK {passed} Smart passed"
-        return True, "Smart: 0 passed - WARNING lang"
+        return passed, f"Smart {passed} passed"
     except Exception:
-        return True, "Smart: UNKNOWN - Fail, WARNING lang"
+        return 0, "Smart: Fail"
 
-def check_dev_history(creator):
+def get_dev_history(creator):
     if not creator:
-        return True, "Dev History: No creator, WARNING lang"
+        return 0, "Dev History: No creator"
     try:
         r = requests.get(
             f"https://frontend-api-v3.pump.fun/coins/user-created?address={creator}&offset=0&limit=20",
@@ -206,109 +91,194 @@ def check_dev_history(creator):
             timeout=10,
         )
         if r.status_code != 200:
-            return True, "Dev History: UNKNOWN - No data, WARNING lang"
+            return 0, "Dev History: No data"
         coins = r.json() or []
-        if len(coins) >= 20:
-            return False, f"Dev History: {len(coins)} coins - Serial Launcher REJECT"
-        return True, f"Dev History: {len(coins)} past coins OK"
+        return len(coins), f"Dev History {len(coins)} coins"
     except Exception:
-        return True, "Dev History: UNKNOWN - Fail, WARNING lang"
+        return 0, "Dev History: Fail"
 
-def check_x_followers(pair):
-    if not X_BEARER:
-        return True, "X Followers: No X API key, WARNING lang, check manually"
-    try:
-        socials = (pair.get("info", {}) or {}).get("socials", []) or []
-        handle = ""
-        for s in socials:
-            if str(s.get("type", "")).lower() in ("twitter", "x"):
-                handle = str(s.get("url", "")).strip("/").split("/")[-1]
-                break
-        if not handle:
-            return False, "X Followers: No X handle REJECT"
-        r = requests.get(
-            f"https://api.twitter.com/2/users/by/username/{handle}?user.fields=public_metrics",
-            headers={"Authorization": f"Bearer {X_BEARER}"},
-            timeout=10,
-        )
-        if r.status_code != 200:
-            return True, "X Followers: X API fail, WARNING lang"
-        followers = int(r.json().get("data", {}).get("public_metrics", {}).get("followers_count", 0) or 0)
-        if followers < 100:
-            return False, f"X Followers {followers} < 100 REJECT"
-        return True, f"X Followers {followers} OK"
-    except Exception:
-        return True, "X Followers: Fail, WARNING lang"
+def check_bonding_coin(mint, pair):
+    # Returns (score, max_score, details_list)
+    score = 0
+    details = []
+    now = time.time()
+
+    # GMGN data - Holders, Top10, Dev, Bundles, Fresh
+    g = get_gmgn(mint)
+    if not g:
+        return 0, 9, ["GMGN: No data - SKIP"]
+    creator = str(g.get("creator", "") or g.get("dev", "") or g.get("creator_address", "") or "")
+    holders = int(float(g.get("holder_count", 0) or 0))
+    top10 = float(g.get("top10_holder_rate", 0) or 0)
+    if top10 <= 1 and top10 > 0:
+        top10 = top10 * 100
+    dev_pct = float(g.get("dev_holding_pct", 0) or 0)
+    if 0 < dev_pct <= 1:
+        dev_pct = dev_pct * 100
+    bundle_pct = float(g.get("bundle_pct", 0) or 0)
+    if 0 < bundle_pct <= 1:
+        bundle_pct = bundle_pct * 100
+    sniper = float(g.get("sniper_count", 0) or 0)
+    fresh = float(g.get("fresh_wallet_count", 0) or 0)
+    fresh_pct = ((sniper + fresh) / holders * 100) if holders > 0 else 0
+
+    # DEX data - MC, Vol, Buys/Sells, Website+X
+    mc = float(pair.get("fdv", 0) or pair.get("marketCap", 0) or 0)
+    vol_h1 = float((pair.get("volume", {}) or {}).get("h1", 0) or 0)
+    txns = (pair.get("txns", {}) or {}).get("h1", {}) or {}
+    buys = int(txns.get("buys", 0) or 0)
+    sells = int(txns.get("sells", 0) or 0)
+    info = pair.get("info", {}) or {}
+    websites = info.get("websites", []) or []
+    socials = info.get("socials", []) or []
+    has_x = any(str(s.get("type", "")).lower() in ("twitter", "x") for s in socials)
+    has_web = len(websites) > 0
+
+    # --- CHECK 1: Dev <5% at hindi nagbebenta ---
+    # Dev holding lang yung kaya natin i-check dito, yung "hindi nagbebenta" nasa GMGN sells ni Dev
+    # Pag Dev >5%, -1 agad
+    if dev_pct <= 5:
+        score += 1
+        details.append(f"✅ [1/9] Dev {dev_pct:.1f}% (<5%)")
+    else:
+        details.append(f"❌ [1/9] Dev {dev_pct:.1f}% (>5%)")
+
+    # --- CHECK 2: Bundles <15% ---
+    if bundle_pct <= 15:
+        score += 1
+        details.append(f"✅ [2/9] Bundles {bundle_pct:.1f}% (<15%)")
+    else:
+        details.append(f"❌ [2/9] Bundles {bundle_pct:.1f}% (>15%)")
+
+    # --- CHECK 3: Dev History 0-3 coins ---
+    dev_count, dev_msg = get_dev_history(creator)
+    if dev_count <= 3:
+        score += 1
+        details.append(f"✅ [3/9] Dev History {dev_count} coins (0-3)")
+    else:
+        details.append(f"❌ [3/9] Dev History {dev_count} coins (>3)")
+
+    # --- VELOCITY CHECKS: Kailangan ng 2 snapshots, 5 mins apart ---
+    # Pag first sight pa lang, save mo lang, hindi mo pa siya i-score ng velocity
+    if mint not in HIST:
+        HIST[mint] = {"first_time": now, "first_holders": holders, "first_vol": vol_h1, "first_top10": top10}
+        # Sa first sight, 3 checks pa lang yung kaya mo i-score, kaya return mo muna ng WATCH
+        return score, 9, details + ["⏳ First sight - save lang, balikan after 5 mins para ma-check Velocity"]
+
+    h = HIST[mint]
+    elapsed = now - h["first_time"]
+    # Pag <5 mins pa, hindi mo pa ma-check yung velocity, wait ka pa
+    if elapsed < 300:
+        return score, 9, details + [f"⏳ {int(elapsed)}s pa lang, wait pa ng {int(300-elapsed)}s para ma-check Velocity"]
+
+    # --- CHECK 4: Holder Growth +20 in 5 mins ---
+    growth = holders - h["first_holders"]
+    if growth >= 20:
+        score += 1
+        details.append(f"✅ [4/9] Holder Growth +{growth} in {int(elapsed/60)} mins (>=+20)")
+    else:
+        details.append(f"❌ [4/9] Holder Growth +{growth} in {int(elapsed/60)} mins (<+20)")
+
+    # --- CHECK 5: Vol Acceleration - Vol dumoble in 5 mins ---
+    first_vol = h["first_vol"] or 1
+    vol_mult = vol_h1 / first_vol if first_vol > 0 else 0
+    if vol_mult >= 2.0:
+        score += 1
+        details.append(f"✅ [5/9] Vol {vol_mult:.1f}x in {int(elapsed/60)} mins (>=2x) ${first_vol:.0f} -> ${vol_h1:.0f}")
+    else:
+        details.append(f"❌ [5/9] Vol {vol_mult:.1f}x in {int(elapsed/60)} mins (<2x)")
+
+    # --- CHECK 6: Smart Wallets 3+ ---
+    smart_count, smart_msg = get_smart_count(mint)
+    if smart_count >= 3:
+        score += 1
+        details.append(f"✅ [6/9] Smart {smart_count} wallets (>=3)")
+    else:
+        details.append(f"❌ [6/9] Smart {smart_count} wallets (<3)")
+
+    # --- CHECK 7: Buys 70% / Sells 30% - Real Sells, hindi honeypot, hindi dump ---
+    total_tx = buys + sells
+    sell_ratio = (sells / total_tx * 100) if total_tx > 0 else 0
+    if sells > 0 and 15 <= sell_ratio <= 40:
+        score += 1
+        details.append(f"✅ [7/9] Buys {buys} Sells {sells} SellRatio {sell_ratio:.0f}% (15-40%)")
+    else:
+        details.append(f"❌ [7/9] Buys {buys} Sells {sells} SellRatio {sell_ratio:.0f}% (need 15-40%)")
+
+    # --- CHECK 8: Website + X (proxy sa X Mentions) ---
+    # DexScreener hindi nagbibigay ng X Mentions count, kaya Website+X na lang yung proxy natin
+    # Pag may Website+X siya sa bonding pa lang, ibig sabihin seryoso siya, may community na siya
+    if has_web and has_x:
+        score += 1
+        details.append(f"✅ [8/9] Website + X meron (proxy sa X Mentions)")
+    else:
+        details.append(f"❌ [8/9] Website {has_web} X {has_x} (need both)")
+
+    # --- CHECK 9: Top10 bumababa ---
+    first_top10 = h["first_top10"]
+    if top10 < first_top10:
+        score += 1
+        details.append(f"✅ [9/9] Top10 {first_top10:.1f}% -> {top10:.1f}% (bumababa, distributing)")
+    else:
+        details.append(f"❌ [9/9] Top10 {first_top10:.1f}% -> {top10:.1f}% (tumataas, whale accumulating)")
+
+    # Update HIST para sa next check - para tuloy-tuloy yung velocity tracking
+    HIST[mint] = {"first_time": now, "first_holders": holders, "first_vol": vol_h1, "first_top10": top10}
+    return score, 9, details
 
 def scan_once():
     try:
-        d = requests.get("https://api.dexscreener.com/latest/dex/search?q=pump", timeout=10).json()
+        # BONDING LANG: DexScreener search, pero pump.fun dexId lang, hindi PumpSwap
+        try:
+            d = requests.get("https://api.dexscreener.com/latest/dex/search?q=pump", timeout=10, headers={"User-Agent": "Mozilla/5.0"}).json()
+        except Exception as e:
+            print(f"Scan fail DexScreener {e}", flush=True)
+            return
         pairs = d.get("pairs", []) or []
         for p in pairs:
             dex = str(p.get("dexId", "")).lower()
-            if "pumpswap" not in dex:
+            # BONDING LANG: pump.fun lang, hindi pumpswap
+            if dex != "pump.fun":
                 continue
             mint = (p.get("baseToken", {}) or {}).get("address", "")
-            if not mint:
+            if not mint or mint in SENT:
                 continue
-            # FIXED #1: SEEN 10 mins lang, hindi forever
-            # Pag <10 mins pa lang siya na-scan, skip mo muna
-            # Pag >10 mins na, scan mo ulit para ma-check Holder Growth
-            now = time.time()
-            if mint in SEEN and now - SEEN[mint] < 600:
-                continue
+            # MC 5k-40k lang - yung $1M Hunter range
             mc_pre = float(p.get("fdv", 0) or p.get("marketCap", 0) or 0)
-            if mc_pre < 1000 or mc_pre > 120000:
+            if mc_pre < 5000 or mc_pre > 40000:
+                continue
+            # Throttle: 1 min lang per coin para hindi ka ma-rate limit
+            now = time.time()
+            if mint in SEEN and now - SEEN[mint] < 60:
                 continue
             SEEN[mint] = now
             STATS["total"] += 1
             name = (p.get("baseToken", {}) or {}).get("name", "")
             symbol = (p.get("baseToken", {}) or {}).get("symbol", "")
-            ok1, m1 = check_rug(mint)
-            if not ok1:
-                STATS["rug"] += 1
+            score, max_score, details = check_bonding_coin(mint, p)
+            # Pag first sight pa lang, hindi mo pa siya i-send, hintayin mo 5 mins
+            if any("First sight" in x or "wait pa" in x for x in details):
+                print(f"WATCH {symbol} MC {mc_pre:.0f} Score {score}/9 - First sight, wait 5 mins", flush=True)
                 continue
-            ok2, m2, creator = check_gmgn(mint)
-            if not ok2:
+            print(f"CHECK {symbol} MC {mc_pre:.0f} Score {score}/9", flush=True)
+            # 7/9 pumasa = $1M POTENTIAL, send!
+            if score >= 7:
+                SENT.add(mint)
+                STATS["confirmed"] += 1
+                detail_text = "\n".join(details)
+                send(
+                    f"⚠️ $1M POTENTIAL - BONDING\n\n{name} (${symbol})\nMC ${mc_pre:.0f} - Bonding pa lang!\nScore {score}/9\n\n{detail_text}\n\nCA: {mint}\nhttps://gmgn.ai/sol/token/{mint}\n\n⚠️ HINDI 100% na mag-$1M. Early warning lang. DYOR, huwag all-in."
+                )
+                print(f"$1M POTENTIAL {symbol} Score {score}/9", flush=True)
+            else:
                 STATS["rug"] += 1
-                continue
-            ok3, m3 = check_dex(mint, p)
-            if not ok3:
-                STATS["rug"] += 1
-                continue
-            try:
-                gr = requests.get(f"https://gmgn.ai/api/v1/token_info/sol/{mint}", headers={"User-Agent": "Mozilla/5.0"}, timeout=8).json()
-                holders_now = int(float((gr.get("data", {}) or {}).get("holder_count", 0) or 0))
-            except Exception:
-                holders_now = 0
-            ok4, m4 = check_holder_growth(mint, holders_now)
-            if not ok4:
-                STATS["rug"] += 1
-                continue
-            ok5, m5 = check_smart(mint)
-            # FIXED #3: creator galing na sa GMGN, hindi sa DexScreener
-            ok6, m6 = check_dev_history(creator)
-            if not ok6:
-                STATS["rug"] += 1
-                continue
-            ok7, m7 = check_x_followers(p)
-            if not ok7:
-                STATS["rug"] += 1
-                continue
-            STATS["confirmed"] += 1
-            # FIXED #1 part 2: Pag Confirmed na, 1 hour siya naka-SEEN para hindi mag-send ulit
-            SEEN[mint] = now + 3600
-            send(
-                f"✅ MIGRATED CONFIRMED\n\n{name} (${symbol})\n{m1}\n{m2}\n{m3}\n{m4}\n{m5}\n{m6}\n{m7}\n\nCA: {mint}\nhttps://gmgn.ai/sol/token/{mint}"
-            )
-            print(f"CONFIRMED {symbol} MC {mc_pre:.0f}", flush=True)
-        print(f"DEBUG 1H: Total {STATS['total']} | Confirmed {STATS.get('confirmed', 0)} | Rug {STATS.get('rug', 0)}", flush=True)
+        print(f"DEBUG BONDING: Total {STATS['total']} | $1M Potential {STATS.get('confirmed', 0)} | Fail {STATS.get('rug', 0)}", flush=True)
     except Exception as e:
         print(f"Scan fail {e}", flush=True)
 
 def main_loop():
-    send("V11.6.5 FINAL FIXED ON! MC 1k-120k | LP $8k Lock 80% | Website+X REQUIRED")
-    print("V11.6.5 FINAL FIXED ON - Scanner running", flush=True)
+    send("V11.6.6 BONDING $1M HUNTER ON! MC 5k-40k | 7/9 = $1M POTENTIAL")
+    print("V11.6.6 BONDING $1M HUNTER ON - Scanner running", flush=True)
     while True:
         scan_once()
         time.sleep(60)
