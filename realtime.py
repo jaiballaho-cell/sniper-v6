@@ -162,3 +162,21 @@ def check_rug_final(mint, mc=0):
 #
 # DATI: if website == "" or x == "": REJECT
 # BAGO: if website == "" or x == "": WARNING lang, hindi REJECT
+# ===== FIX PARA SA RENDER - DAGDAG SA DULO LANG, HUWAG BURAHIN YUNG IBA =====
+# Bakit kailangan to? Kasi pag walang blocking loop sa dulo,
+# mag-e-exit agad si Render ng "Application exited early"
+
+def main_loop():
+    # Sabihin sa Telegram na buhay na yung FIXED version
+    send("V11.6.3 FIXED ON! LP/Website FIXED - Bonding SKIP LP, Website OPTIONAL")
+    print("V11.6.3 FIXED ON - Bot running", flush=True)
+    # Dito mo ibalik yung dati mong scanner loop kung meron ka pa
+    # Halimbawa, kung dati mong loop ay asyncio.run(scanner()), ilagay mo dito:
+    # asyncio.run(scanner())
+    # Kung wala ka nang scanner loop, itong while True lang muna para hindi mag-exit si Render
+    while True:
+        time.sleep(60)
+        print("Bot alive - waiting for scanner", flush=True)
+
+if __name__ == "__main__":
+    main_loop()
