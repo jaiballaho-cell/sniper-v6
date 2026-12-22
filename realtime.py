@@ -1,7 +1,7 @@
-# V12 COMBO - V11.9 EARLY + V11.8 CONFIRM SA IISANG FILE
-# Scanner 1 EARLY: 5s, 1k-10k, 3 checks (Dev, Bund, DevHist) -> EARLY ALERT
-# Scanner 2 CONFIRM: 60s, 5k-40k, 11 checks (+ Growth, Vol, Smart, Buys, WebX, Top10, WalletAge, Narrative) -> 8/11 = 1M POTENTIAL, 6/11 = WATCHLIST
-# 1 Render service lang, 2 threads
+# V12.1 COMBO FIXED - EARLY + CONFIRM, AYOS NA MC FIELD, HINDI NA TOTAL 0
+# EARLY: 5s, 1k-10k, 3 checks (Dev, Bund, DevHist) -> EARLY ALERT
+# CONFIRM: 60s, 5k-40k, 11 checks -> 8/11 = 1M POTENTIAL, 6/11 = WATCHLIST
+# FIX: MC fallback 7 fields + virtual reserves, hindi na 0 yung MC
 
 import requests, os, threading, time, re
 from flask import Flask
@@ -11,7 +11,7 @@ CHAT_ID = os.environ.get("CHAT_ID")
 app = Flask(__name__)
 @app.route("/")
 def home():
-    return "V12 COMBO ON - EARLY + CONFIRM"
+    return "V12.1 COMBO FIXED ON"
 def run_flask():
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000)))
 threading.Thread(target=run_flask, daemon=True).start()
@@ -118,17 +118,39 @@ def check_narrative(name, symbol):
 def get_pairs():
     pairs = []
     try:
-        d2 = requests.get("https://frontend-api-v3.pump.fun/coins?offset=0&limit=50&sort=created_timestamp&order=DESC&includeNsfw=false", timeout=8, headers={"User-Agent": "Mozilla/5.0"}).json()
+        r = requests.get("https://frontend-api-v3.pump.fun/coins?offset=0&limit=50&sort=created_timestamp&order=DESC&includeNsfw=false", timeout=8, headers={"User-Agent": "Mozilla/5.0"})
+        d2 = r.json()
         if isinstance(d2, dict):
             d2 = d2.get("coins", []) or d2.get("data", []) or []
+        print("Pump.fun coins count " + str(len(d2)), flush=True)
         for c in d2:
             if not isinstance(c, dict):
                 continue
             mint = c.get("mint", "") or ""
             if not mint:
                 continue
-            mcv = float(c.get("usd_market_cap", 0) or c.get("market_cap", 0) or c.get("marketCap", 0) or 0)
-            v24 = float(c.get("volume_24h", 0) or c.get("volume", 0) or 0)
+            mcv = 0
+            for k in ["usd_market_cap", "market_cap", "usdMarketCap", "marketCap", "usd_marketcap", "market_cap_usd"]:
+                v = c.get(k, 0) or 0
+                try:
+                    if float(v) > 0:
+                        mcv = float(v)
+                        break
+                except Exception:
+                    continue
+            if mcv == 0:
+                try:
+                    vsol = float(c.get("virtual_sol_reserves", 0) or 0) / 1e9
+                    vtok = float(c.get("virtual_token_reserves", 0) or 0) / 1e6
+                    if vsol > 0 and vtok > 0:
+                        mcv = vsol * 150 * 2
+                except Exception:
+                    mcv = 0
+            v24 = 0
+            try:
+                v24 = float(c.get("volume_24h", 0) or c.get("volume", 0) or 0)
+            except Exception:
+                v24 = 0
             pairs.append({"dexId": "pumpfun", "baseToken": {"address": mint, "name": c.get("name", ""), "symbol": c.get("symbol", "")}, "fdv": mcv, "volume": {"h1": v24 / 24 if v24 > 0 else 0}, "txns": {"h1": {"buys": int(c.get("num_buy", 0) or 0), "sells": int(c.get("num_sell", 0) or 0)}}, "info": {"websites": [{"url": c.get("website", "")}] if c.get("website") else [], "socials": [{"type": "twitter", "url": c.get("twitter", "")}] if c.get("twitter") else []}})
     except Exception as e:
         print("Pump.fun fail " + str(e), flush=True)
@@ -137,6 +159,7 @@ def get_pairs():
         pairs += d1.get("pairs", []) or []
     except Exception as e:
         print("Dex fail " + str(e), flush=True)
+    print("Source pairs total " + str(len(pairs)), flush=True)
     return pairs
 def scan_early():
     pairs = get_pairs()
@@ -328,8 +351,8 @@ def loop_confirm():
             print("Confirm loop fail " + str(e), flush=True)
         time.sleep(60)
 def main_loop():
-    send("V12 COMBO ON! EARLY 5s 3checks + CONFIRM 60s 11checks")
-    print("V12 COMBO ON - 2 scanners running", flush=True)
+    send("V12.1 COMBO FIXED ON! EARLY 5s 3checks + CONFIRM 60s 11checks")
+    print("V12.1 COMBO FIXED ON - 2 scanners running", flush=True)
     threading.Thread(target=loop_early, daemon=True).start()
     threading.Thread(target=loop_confirm, daemon=True).start()
     while True:
