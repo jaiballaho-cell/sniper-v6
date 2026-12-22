@@ -1,7 +1,7 @@
-# V12.1 COMBO FIXED - EARLY + CONFIRM, AYOS NA MC FIELD, HINDI NA TOTAL 0
-# EARLY: 5s, 1k-10k, 3 checks (Dev, Bund, DevHist) -> EARLY ALERT
-# CONFIRM: 60s, 5k-40k, 11 checks -> 8/11 = 1M POTENTIAL, 6/11 = WATCHLIST
-# FIX: MC fallback 7 fields + virtual reserves, hindi na 0 yung MC
+# V12.2 COMBO FIXED - EARLY + CONFIRM, 3 SOURCES, HINDI NA RATE LIMIT
+# EARLY: 5s, Pump.fun lang, hindi Dex, para hindi ma-rate limit
+# CONFIRM: 60s, Pump + Dex
+# FIX: Pump V3 -> Pump V2 -> Dex, pag 0 yung isa, may backup yung isa
 
 import requests, os, threading, time, re
 from flask import Flask
@@ -11,7 +11,7 @@ CHAT_ID = os.environ.get("CHAT_ID")
 app = Flask(__name__)
 @app.route("/")
 def home():
-    return "V12.1 COMBO FIXED ON"
+    return "V12.2 COMBO FIXED ON"
 def run_flask():
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000)))
 threading.Thread(target=run_flask, daemon=True).start()
@@ -115,54 +115,91 @@ def check_narrative(name, symbol):
     if len(str(name or "").strip()) >= 3 and len(str(name or "").strip()) <= 30:
         return True, "Narrative OK readable " + str(name)
     return False, "Narrative WEAK " + str(name)
-def get_pairs():
+def get_pairs(use_dex=False):
     pairs = []
     try:
         r = requests.get("https://frontend-api-v3.pump.fun/coins?offset=0&limit=50&sort=created_timestamp&order=DESC&includeNsfw=false", timeout=8, headers={"User-Agent": "Mozilla/5.0"})
-        d2 = r.json()
-        if isinstance(d2, dict):
-            d2 = d2.get("coins", []) or d2.get("data", []) or []
-        print("Pump.fun coins count " + str(len(d2)), flush=True)
-        for c in d2:
-            if not isinstance(c, dict):
-                continue
-            mint = c.get("mint", "") or ""
-            if not mint:
-                continue
-            mcv = 0
-            for k in ["usd_market_cap", "market_cap", "usdMarketCap", "marketCap", "usd_marketcap", "market_cap_usd"]:
-                v = c.get(k, 0) or 0
-                try:
-                    if float(v) > 0:
-                        mcv = float(v)
-                        break
-                except Exception:
+        print("Pump V3 status " + str(r.status_code) + " len " + str(len(r.text)), flush=True)
+        if r.status_code == 200 and len(r.text) > 10:
+            d2 = r.json()
+            if isinstance(d2, dict):
+                d2 = d2.get("coins", []) or d2.get("data", []) or []
+            print("Pump V3 coins count " + str(len(d2)), flush=True)
+            for c in d2:
+                if not isinstance(c, dict):
                     continue
-            if mcv == 0:
-                try:
-                    vsol = float(c.get("virtual_sol_reserves", 0) or 0) / 1e9
-                    vtok = float(c.get("virtual_token_reserves", 0) or 0) / 1e6
-                    if vsol > 0 and vtok > 0:
-                        mcv = vsol * 150 * 2
-                except Exception:
-                    mcv = 0
-            v24 = 0
-            try:
-                v24 = float(c.get("volume_24h", 0) or c.get("volume", 0) or 0)
-            except Exception:
+                mint = c.get("mint", "") or ""
+                if not mint:
+                    continue
+                mcv = 0
+                for k in ["usd_market_cap", "market_cap", "usdMarketCap", "marketCap"]:
+                    v = c.get(k, 0) or 0
+                    try:
+                        if float(v) > 0:
+                            mcv = float(v)
+                            break
+                    except Exception:
+                        continue
+                if mcv == 0:
+                    try:
+                        vsol = float(c.get("virtual_sol_reserves", 0) or 0) / 1e9
+                        if vsol > 0:
+                            mcv = vsol * 150 * 2
+                    except Exception:
+                        mcv = 0
                 v24 = 0
-            pairs.append({"dexId": "pumpfun", "baseToken": {"address": mint, "name": c.get("name", ""), "symbol": c.get("symbol", "")}, "fdv": mcv, "volume": {"h1": v24 / 24 if v24 > 0 else 0}, "txns": {"h1": {"buys": int(c.get("num_buy", 0) or 0), "sells": int(c.get("num_sell", 0) or 0)}}, "info": {"websites": [{"url": c.get("website", "")}] if c.get("website") else [], "socials": [{"type": "twitter", "url": c.get("twitter", "")}] if c.get("twitter") else []}})
+                try:
+                    v24 = float(c.get("volume_24h", 0) or c.get("volume", 0) or 0)
+                except Exception:
+                    v24 = 0
+                pairs.append({"dexId": "pumpfun", "baseToken": {"address": mint, "name": c.get("name", ""), "symbol": c.get("symbol", "")}, "fdv": mcv, "volume": {"h1": v24 / 24 if v24 > 0 else 0}, "txns": {"h1": {"buys": int(c.get("num_buy", 0) or 0), "sells": int(c.get("num_sell", 0) or 0)}}, "info": {"websites": [{"url": c.get("website", "")}] if c.get("website") else [], "socials": [{"type": "twitter", "url": c.get("twitter", "")}] if c.get("twitter") else []}})
+            if len(pairs) > 0:
+                print("Source pairs total " + str(len(pairs)) + " from Pump V3", flush=True)
+                return pairs
     except Exception as e:
-        print("Pump.fun fail " + str(e), flush=True)
-    try:
-        d1 = requests.get("https://api.dexscreener.com/latest/dex/search?q=pump", timeout=8, headers={"User-Agent": "Mozilla/5.0"}).json()
-        pairs += d1.get("pairs", []) or []
-    except Exception as e:
-        print("Dex fail " + str(e), flush=True)
+        print("Pump V3 fail " + str(e), flush=True)
+    if len(pairs) == 0:
+        try:
+            r = requests.get("https://frontend-api.pump.fun/coins?offset=0&limit=50&sort=created_timestamp&order=DESC&includeNsfw=false", timeout=8, headers={"User-Agent": "Mozilla/5.0"})
+            print("Pump V2 status " + str(r.status_code), flush=True)
+            if r.status_code == 200:
+                d2 = r.json()
+                if isinstance(d2, dict):
+                    d2 = d2.get("coins", []) or d2.get("data", []) or []
+                print("Pump V2 coins count " + str(len(d2)), flush=True)
+                for c in d2:
+                    if not isinstance(c, dict):
+                        continue
+                    mint = c.get("mint", "") or ""
+                    if not mint:
+                        continue
+                    mcv = 0
+                    try:
+                        mcv = float(c.get("usd_market_cap", 0) or c.get("market_cap", 0) or 0)
+                    except Exception:
+                        mcv = 0
+                    pairs.append({"dexId": "pumpfun", "baseToken": {"address": mint, "name": c.get("name", ""), "symbol": c.get("symbol", "")}, "fdv": mcv, "volume": {"h1": 0}, "txns": {"h1": {"buys": 0, "sells": 0}}, "info": {"websites": [], "socials": []}})
+                if len(pairs) > 0:
+                    print("Source pairs total " + str(len(pairs)) + " from Pump V2", flush=True)
+                    return pairs
+        except Exception as e:
+            print("Pump V2 fail " + str(e), flush=True)
+    if len(pairs) == 0 and use_dex:
+        try:
+            r = requests.get("https://api.dexscreener.com/latest/dex/search?q=solana", timeout=8, headers={"User-Agent": "Mozilla/5.0"})
+            print("Dex status " + str(r.status_code) + " len " + str(len(r.text)), flush=True)
+            if r.status_code == 200 and r.text.strip().startswith("{"):
+                d1 = r.json()
+                pairs += d1.get("pairs", []) or []
+                print("Source pairs total " + str(len(pairs)) + " from Dex", flush=True)
+            else:
+                print("Dex blocked, HTML returned, skip", flush=True)
+        except Exception as e:
+            print("Dex fail " + str(e), flush=True)
     print("Source pairs total " + str(len(pairs)), flush=True)
     return pairs
 def scan_early():
-    pairs = get_pairs()
+    pairs = get_pairs(use_dex=False)
     for p in pairs:
         if str(p.get("dexId", "")).lower() not in ("pumpfun", "pump.fun"):
             continue
@@ -307,7 +344,7 @@ def check_confirm(mint, pair):
     HIST[mint] = {"t": now, "h": holders, "v": vol, "top": top10, "dev": dev}
     return score, det
 def scan_confirm():
-    pairs = get_pairs()
+    pairs = get_pairs(use_dex=True)
     for p in pairs:
         if str(p.get("dexId", "")).lower() not in ("pumpfun", "pump.fun"):
             continue
@@ -351,8 +388,8 @@ def loop_confirm():
             print("Confirm loop fail " + str(e), flush=True)
         time.sleep(60)
 def main_loop():
-    send("V12.1 COMBO FIXED ON! EARLY 5s 3checks + CONFIRM 60s 11checks")
-    print("V12.1 COMBO FIXED ON - 2 scanners running", flush=True)
+    send("V12.2 COMBO FIXED ON! EARLY 5s + CONFIRM 60s 3 sources")
+    print("V12.2 COMBO FIXED ON - 2 scanners running", flush=True)
     threading.Thread(target=loop_early, daemon=True).start()
     threading.Thread(target=loop_confirm, daemon=True).start()
     while True:
