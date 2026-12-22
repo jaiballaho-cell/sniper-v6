@@ -1,8 +1,7 @@
-# V14.2 MAY RUGCHECK - SAME SA V14.1, NADAGDAGAN LANG NG RUGCHECK
-# V14.1: WebSocket 0.1s, Buys 3+, Score 3/11+, 100-200 alerts/day
-# V14.2: + RugCheck 0.5s = 0.6s total, mabilis pa rin, 100x mas mauna kay DexScreener
-# NADAGDAG: [12] RugCheck - Honeypot, Freeze, Mint, Top Holders, LP Burn/Lock
-# 7/12 = 1M POTENTIAL, 5/12 = WATCHLIST, Rugged = SKIP agad, hindi mag-alert
+# V14.3 AYOS NA YUNG 2 MALI - SAME SA V14.2, 2 FIX LANG NADAGDAG
+# FIX #1: RugCheck Mint/Freeze - gamit na yung mintAuthority/freezeAuthority field, hindi na risks name lang
+# FIX #2: Buys 3+ - pag pair is None (wala pa si Dex sa 0.1s), hindi na i-skip, i-alert pa rin ng NEW POOL
+# WebSocket 0.6s, RugCheck SAFE lang mag-alert, MC 1k-40k, Supply <1B
 
 import requests, os, threading, time, json, asyncio
 import websockets
@@ -13,7 +12,7 @@ CHAT_ID = os.environ.get("CHAT_ID")
 app = Flask(__name__)
 @app.route("/")
 def home():
-    return "V14.2 MAY RUGCHECK ON"
+    return "V14.3 AYOS NA 2 MALI ON"
 def run_flask():
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000)))
 threading.Thread(target=run_flask, daemon=True).start()
@@ -95,7 +94,6 @@ def get_dev_hist(creator):
         return len(coins)
     except Exception:
         return -1
-# V14.2 NADAGDAG - RugCheck function lang, 15 lines lang, ito lang yung bago
 def get_rugcheck(mint):
     try:
         r = requests.get("https://api.rugcheck.xyz/v1/tokens/" + mint + "/report", timeout=8, headers={"User-Agent": "Mozilla/5.0"})
@@ -140,22 +138,30 @@ def build_alert(mint, name, sym, creator, mc, price, supply, liq, pair, g, rc):
         det.append("[10] WARN Supply UNKNOWN")
     lp_msg = check_lp_status(mint, pair)
     det.append("[11] " + lp_msg)
-    # V14.2 NADAGDAG - [12] RugCheck: Honeypot, Freeze, Mint, Top Holders
     is_rugged = False
     if rc:
         risks = rc.get("risks", []) or []
         score_rug = rc.get("score", 9999)
-        # RugCheck score: 0 = SAFE, 1000+ = RISKY, 5000+ = RUGGED
-        # Check risks list
+        # V14.3 FIX #1 - RugCheck Mint/Freeze, gamit yung top-level field, hindi risks name lang
+        # Sa RugCheck API: mintAuthority None = renounced = SAFE, may address = pwede mag-mint = RUGGED
+        # freezeAuthority None = renounced = SAFE, may address = pwede i-freeze = RUGGED
+        mint_auth = rc.get("mintAuthority", None)
+        freeze_auth = rc.get("freezeAuthority", None)
+        # Fallback: check din sa token object kung nandoon yung authority
+        if mint_auth is None and isinstance(rc.get("token", {}), dict):
+            mint_auth = rc.get("token", {}).get("mintAuthority", None)
+        if freeze_auth is None and isinstance(rc.get("token", {}), dict):
+            freeze_auth = rc.get("token", {}).get("freezeAuthority", None)
+        has_mint = mint_auth is not None and str(mint_auth) != "" and str(mint_auth) != "None"
+        has_freeze = freeze_auth is not None and str(freeze_auth) != "" and str(freeze_auth) != "None"
+        # Honeypot / Tax check - gamit yung risks na may description na
         risk_names = []
         for rk in risks:
             if isinstance(rk, dict):
-                risk_names.append(str(rk.get("name", "")).lower())
+                risk_names.append(str(rk.get("name", "")).lower() + " " + str(rk.get("description", "")).lower() + " " + str(rk.get("level", "")).lower())
             else:
                 risk_names.append(str(rk).lower())
         risk_str = " ".join(risk_names)
-        has_mint = "mint authority" in risk_str and "mint authority is enabled" in risk_str
-        has_freeze = "freeze authority" in risk_str and "freeze authority is enabled" in risk_str
         has_honeypot = "honeypot" in risk_str or "high sell tax" in risk_str or "high buy tax" in risk_str
         top_holders = rc.get("topHolders", []) or []
         top1 = 0
@@ -168,10 +174,10 @@ def build_alert(mint, name, sym, creator, mc, price, supply, liq, pair, g, rc):
             det.append("[12] X RugCheck HONEYPOT - Hindi ka makabenta!")
             is_rugged = True
         elif has_freeze:
-            det.append("[12] X RugCheck FREEZE - Pwede i-freeze ni dev wallet mo!")
+            det.append("[12] X RugCheck FREEZE - Pwede i-freeze ni dev wallet mo! Auth " + str(freeze_auth)[:8])
             is_rugged = True
         elif has_mint:
-            det.append("[12] X RugCheck MINT - Pwede mag-mint pa si dev ng 1B coins!")
+            det.append("[12] X RugCheck MINT - Pwede mag-mint pa si dev ng 1B coins! Auth " + str(mint_auth)[:8])
             is_rugged = True
         elif top1 > 30:
             det.append("[12] X RugCheck Top1 " + str(round(top1, 1)) + "% >30% - 1 wallet hawak 30%+")
@@ -317,17 +323,19 @@ async def pumpportal_loop():
                         g = get_gmgn(mint)
                         if g and not creator:
                             creator = str(g.get("creator", "") or g.get("dev", "") or "")
-                        # V14.2 NADAGDAG - RugCheck, 0.5s lang, mabilis pa rin
                         rc = get_rugcheck(mint)
                         sc, det, lp_msg, buys, vol, is_rugged = build_alert(mint, name, sym, creator, mcp, price, supply, liq, pair, g, rc)
-                        # V14.2 FIX - Pag Rugged, SKIP agad, hindi mag-alert
                         if is_rugged:
                             print("SKIP RUGGED " + sym + " Honeypot/Freeze/Mint/Top1 >30%", flush=True)
                             continue
-                        if buys < 3:
+                        # V14.3 FIX #2 - Buys filter, ayos na
+                        # Dati: if buys < 3: continue - i-skip niya lahat pag 0.1s pa lang, kasi 0 pa si Dex
+                        # Ngayon: pag pair is None (wala pa si Dex), hindi siya i-skip, i-alert pa rin siya
+                        # Pag pair is not None at Buys <3, saka lang siya i-skip
+                        if pair is not None and buys < 3:
                             print("SKIP " + sym + " Buys " + str(buys) + " <3", flush=True)
                             continue
-                        if sc < 3:
+                        if sc < 3 and pair is not None:
                             print("SKIP " + sym + " Score " + str(sc) + " <3", flush=True)
                             continue
                         supply_str = str(int(supply)) if supply != -1 else "UNKNOWN"
@@ -338,12 +346,18 @@ async def pumpportal_loop():
                             if mint not in SENT:
                                 SENT.add(mint)
                                 STATS["confirmed"] += 1
-                                send("1M POTENTIAL V14.2 RUGCHECK SAFE\n" + alert)
+                                send("1M POTENTIAL V14.3 AYOS NA\n" + alert)
                         elif sc >= 3:
                             if mint not in SENT_W:
                                 SENT_W.add(mint)
-                                send("WATCHLIST V14.2 RUGCHECK SAFE\n" + alert)
-                        print("V14.2 ALERT " + sym + " MC " + str(int(mcp)) + " Score " + str(sc) + " Buys " + str(buys), flush=True)
+                                send("WATCHLIST V14.3 AYOS NA\n" + alert)
+                        else:
+                            # Pag pair is None, 0.1s pa lang, wala pa si Dex, i-alert pa rin siya ng NEW POOL
+                            # Para hindi mo ma-miss yung magagandang coin na 0.1s pa lang
+                            if mint not in SENT_W:
+                                SENT_W.add(mint)
+                                send("NEW POOL V14.3 AYOS NA\n" + alert + "\n\n0.1s pa lang, wala pa si Dex. I-watchlist mo, hintayin mag-5 mins para sa 7/12 check.")
+                        print("V14.3 ALERT " + sym + " MC " + str(int(mcp)) + " Score " + str(sc) + " Buys " + str(buys) + " Pair " + str(pair is not None), flush=True)
                     except Exception as e:
                         print("WebSocket msg fail " + str(e), flush=True)
                         continue
@@ -353,11 +367,11 @@ async def pumpportal_loop():
 def run_ws():
     asyncio.run(pumpportal_loop())
 def main_loop():
-    send("V14.2 MAY RUGCHECK ON! WebSocket 0.6s | RugCheck SAFE lang mag-alert | MC 1k-40k | Supply <1B")
-    print("V14.2 MAY RUGCHECK ON - WebSocket running", flush=True)
+    send("V14.3 AYOS NA 2 MALI ON! WebSocket 0.6s | RugCheck Mint/Freeze ayos | Buys filter ayos | MC 1k-40k | Supply <1B")
+    print("V14.3 AYOS NA 2 MALI ON - WebSocket running", flush=True)
     threading.Thread(target=run_ws, daemon=True).start()
     while True:
         time.sleep(60)
-        print("DEBUG V14.2: Total scanned " + str(STATS["total"]) + " | 1M " + str(STATS.get("confirmed", 0)) + " | WATCHLIST " + str(len(SENT_W)), flush=True)
+        print("DEBUG V14.3: Total scanned " + str(STATS["total"]) + " | 1M " + str(STATS.get("confirmed", 0)) + " | WATCHLIST " + str(len(SENT_W)), flush=True)
 if __name__ == "__main__":
     main_loop()
