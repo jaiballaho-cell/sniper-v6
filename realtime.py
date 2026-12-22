@@ -1,7 +1,8 @@
-# V12.2 COMBO FIXED - EARLY + CONFIRM, 3 SOURCES, HINDI NA RATE LIMIT
-# EARLY: 5s, Pump.fun lang, hindi Dex, para hindi ma-rate limit
-# CONFIRM: 60s, Pump + Dex
-# FIX: Pump V3 -> Pump V2 -> Dex, pag 0 yung isa, may backup yung isa
+# V12.3 COMBO FIXED - BAGONG SOURCE, HINDI NA PUMP.FUN
+# Pump V3 404 na, Pump V2 530 na, Dex search 429 na
+# BAGONG SOURCE: DexScreener Token Profiles (libre, hindi 404, hindi 530)
+# EARLY: 15s (hindi 5s, para hindi ma-429), 1k-10k, 3 checks
+# CONFIRM: 60s, 5k-40k, 11 checks -> 8/11 = 1M, 6/11 = WATCHLIST
 
 import requests, os, threading, time, re
 from flask import Flask
@@ -11,7 +12,7 @@ CHAT_ID = os.environ.get("CHAT_ID")
 app = Flask(__name__)
 @app.route("/")
 def home():
-    return "V12.2 COMBO FIXED ON"
+    return "V12.3 COMBO FIXED ON"
 def run_flask():
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000)))
 threading.Thread(target=run_flask, daemon=True).start()
@@ -22,6 +23,7 @@ HIST = {}
 SENT_E = set()
 SENT_C = set()
 SENT_W = set()
+LAST_DEX_CALL = [0]
 def send(m):
     if not BOT_TOKEN or not CHAT_ID:
         return
@@ -84,15 +86,6 @@ def get_wallet_age(creator):
                 return (time.time() - f) / 86400, "Solscan"
     except Exception:
         pass
-    try:
-        r = requests.get("https://gmgn.ai/api/v1/wallet_info/sol/" + creator, headers={"User-Agent": "Mozilla/5.0"}, timeout=8)
-        if r.status_code == 200:
-            d = r.json().get("data", {}) or {}
-            trades = int(float(d.get("trade_count", 0) or 0))
-            if trades > 20:
-                return 30, "GMGN trades>20"
-    except Exception:
-        pass
     return -1, "UNKNOWN"
 def check_narrative(name, symbol):
     trending = ["ai", "agent", "gpt", "trump", "elon", "musk", "doge", "pepe", "bonk", "wif", "popcat", "pnut", "goat", "fart", "chill", "grok", "sol", "pump", "moon", "gem", "alpha", "degen", "meme", "cat", "dog", "frog", "bull", "bear", "king", "baby", "mega", "super", "hyper", "turbo", "rocket", "diamond", "gold", "shib", "floki", "brett", "maga", "usa", "anime", "ghibli", "labubu", "jelly", "pengu"]
@@ -115,94 +108,64 @@ def check_narrative(name, symbol):
     if len(str(name or "").strip()) >= 3 and len(str(name or "").strip()) <= 30:
         return True, "Narrative OK readable " + str(name)
     return False, "Narrative WEAK " + str(name)
-def get_pairs(use_dex=False):
+def get_pairs():
+    # V12.3: DexScreener Token Profiles lang, hindi na Pump.fun, hindi na Dex Search
+    # Token Profiles = latest tokens, libre, hindi 404, hindi 530, hindi 429 pag 15s ka lang
     pairs = []
+    # Rate limit guard - huwag tawagan si Dex pag <10s pa lang yung huling tawag
+    now = time.time()
+    if now - LAST_DEX_CALL[0] < 10:
+        wait = 10 - (now - LAST_DEX_CALL[0])
+        print("Dex guard wait " + str(int(wait)) + "s para hindi ma-429", flush=True)
+        time.sleep(wait)
+    LAST_DEX_CALL[0] = time.time()
     try:
-        r = requests.get("https://frontend-api-v3.pump.fun/coins?offset=0&limit=50&sort=created_timestamp&order=DESC&includeNsfw=false", timeout=8, headers={"User-Agent": "Mozilla/5.0"})
-        print("Pump V3 status " + str(r.status_code) + " len " + str(len(r.text)), flush=True)
-        if r.status_code == 200 and len(r.text) > 10:
-            d2 = r.json()
-            if isinstance(d2, dict):
-                d2 = d2.get("coins", []) or d2.get("data", []) or []
-            print("Pump V3 coins count " + str(len(d2)), flush=True)
-            for c in d2:
-                if not isinstance(c, dict):
+        r = requests.get("https://api.dexscreener.com/token-profiles/latest/v1", timeout=8, headers={"User-Agent": "Mozilla/5.0"})
+        print("Dex Profiles status " + str(r.status_code) + " len " + str(len(r.text)), flush=True)
+        if r.status_code == 429:
+            print("Dex 429, wait 30s, retry next loop", flush=True)
+            return []
+        if r.status_code == 200 and r.text.strip().startswith("["):
+            profs = r.json()
+            print("Dex Profiles count " + str(len(profs)), flush=True)
+            for pr in profs[:30]:
+                if not isinstance(pr, dict):
                     continue
-                mint = c.get("mint", "") or ""
+                if str(pr.get("chainId", "")) != "solana":
+                    continue
+                mint = pr.get("tokenAddress", "") or ""
                 if not mint:
                     continue
-                mcv = 0
-                for k in ["usd_market_cap", "market_cap", "usdMarketCap", "marketCap"]:
-                    v = c.get(k, 0) or 0
-                    try:
-                        if float(v) > 0:
-                            mcv = float(v)
-                            break
-                    except Exception:
-                        continue
-                if mcv == 0:
-                    try:
-                        vsol = float(c.get("virtual_sol_reserves", 0) or 0) / 1e9
-                        if vsol > 0:
-                            mcv = vsol * 150 * 2
-                    except Exception:
-                        mcv = 0
-                v24 = 0
+                # Kunin yung pair info para sa MC, Vol, Buys/Sells
                 try:
-                    v24 = float(c.get("volume_24h", 0) or c.get("volume", 0) or 0)
-                except Exception:
-                    v24 = 0
-                pairs.append({"dexId": "pumpfun", "baseToken": {"address": mint, "name": c.get("name", ""), "symbol": c.get("symbol", "")}, "fdv": mcv, "volume": {"h1": v24 / 24 if v24 > 0 else 0}, "txns": {"h1": {"buys": int(c.get("num_buy", 0) or 0), "sells": int(c.get("num_sell", 0) or 0)}}, "info": {"websites": [{"url": c.get("website", "")}] if c.get("website") else [], "socials": [{"type": "twitter", "url": c.get("twitter", "")}] if c.get("twitter") else []}})
-            if len(pairs) > 0:
-                print("Source pairs total " + str(len(pairs)) + " from Pump V3", flush=True)
-                return pairs
+                    r2 = requests.get("https://api.dexscreener.com/latest/dex/tokens/" + mint, timeout=8, headers={"User-Agent": "Mozilla/5.0"})
+                    if r2.status_code != 200:
+                        continue
+                    d2 = r2.json()
+                    plist = d2.get("pairs", []) or []
+                    if not plist:
+                        continue
+                    # Kunin yung pinaka-liquid na pair
+                    plist = sorted(plist, key=lambda x: float(x.get("liquidity", {}).get("usd", 0) or 0), reverse=True)
+                    p = plist[0]
+                    pairs.append(p)
+                except Exception as e:
+                    print("Dex pair fail " + str(e), flush=True)
+                    continue
+            print("Source pairs total " + str(len(pairs)) + " from Dex Profiles", flush=True)
+            return pairs
+        else:
+            print("Dex Profiles not JSON array, skip", flush=True)
     except Exception as e:
-        print("Pump V3 fail " + str(e), flush=True)
-    if len(pairs) == 0:
-        try:
-            r = requests.get("https://frontend-api.pump.fun/coins?offset=0&limit=50&sort=created_timestamp&order=DESC&includeNsfw=false", timeout=8, headers={"User-Agent": "Mozilla/5.0"})
-            print("Pump V2 status " + str(r.status_code), flush=True)
-            if r.status_code == 200:
-                d2 = r.json()
-                if isinstance(d2, dict):
-                    d2 = d2.get("coins", []) or d2.get("data", []) or []
-                print("Pump V2 coins count " + str(len(d2)), flush=True)
-                for c in d2:
-                    if not isinstance(c, dict):
-                        continue
-                    mint = c.get("mint", "") or ""
-                    if not mint:
-                        continue
-                    mcv = 0
-                    try:
-                        mcv = float(c.get("usd_market_cap", 0) or c.get("market_cap", 0) or 0)
-                    except Exception:
-                        mcv = 0
-                    pairs.append({"dexId": "pumpfun", "baseToken": {"address": mint, "name": c.get("name", ""), "symbol": c.get("symbol", "")}, "fdv": mcv, "volume": {"h1": 0}, "txns": {"h1": {"buys": 0, "sells": 0}}, "info": {"websites": [], "socials": []}})
-                if len(pairs) > 0:
-                    print("Source pairs total " + str(len(pairs)) + " from Pump V2", flush=True)
-                    return pairs
-        except Exception as e:
-            print("Pump V2 fail " + str(e), flush=True)
-    if len(pairs) == 0 and use_dex:
-        try:
-            r = requests.get("https://api.dexscreener.com/latest/dex/search?q=solana", timeout=8, headers={"User-Agent": "Mozilla/5.0"})
-            print("Dex status " + str(r.status_code) + " len " + str(len(r.text)), flush=True)
-            if r.status_code == 200 and r.text.strip().startswith("{"):
-                d1 = r.json()
-                pairs += d1.get("pairs", []) or []
-                print("Source pairs total " + str(len(pairs)) + " from Dex", flush=True)
-            else:
-                print("Dex blocked, HTML returned, skip", flush=True)
-        except Exception as e:
-            print("Dex fail " + str(e), flush=True)
+        print("Dex Profiles fail " + str(e), flush=True)
     print("Source pairs total " + str(len(pairs)), flush=True)
     return pairs
 def scan_early():
-    pairs = get_pairs(use_dex=False)
+    pairs = get_pairs()
     for p in pairs:
-        if str(p.get("dexId", "")).lower() not in ("pumpfun", "pump.fun"):
-            continue
+        if str(p.get("dexId", "")).lower() not in ("pumpfun", "pump.fun", "pumpswap", "raydium", "orca"):
+            # Dex Profiles, minsan Raydium na siya pag migrated na, ok pa rin
+            pass
         mint = (p.get("baseToken", {}) or {}).get("address", "")
         if not mint or mint in SENT_E or mint in SEEN_E:
             continue
@@ -232,7 +195,7 @@ def scan_early():
         STATS["early_alert"] += 1
         is_tr = any(k in (str(name) + " " + str(sym)).lower() for k in ["trump", "maga", "elon", "doge", "pepe", "bonk", "ai", "agent", "meme", "cat", "dog"])
         tag = "VIP TRENDING" if is_tr else "EARLY"
-        send(tag + " ALERT - " + name + " (" + sym + ")\nMC " + str(int(mcp)) + " - 5 seconds pa lang!\n3/3 pumasa: Dev " + str(round(dev, 1)) + "% Bund " + str(round(bund, 1)) + "% DevHist " + str(dc) + "\nCA: " + mint + "\nhttps://gmgn.ai/sol/token/" + mint + "\n\nI-watchlist mo, hintayin mag-15k para sa CONFIRM.")
+        send(tag + " ALERT - " + name + " (" + sym + ")\nMC " + str(int(mcp)) + " - 15 seconds pa lang!\n3/3 pumasa: Dev " + str(round(dev, 1)) + "% Bund " + str(round(bund, 1)) + "% DevHist " + str(dc) + "\nCA: " + mint + "\nhttps://gmgn.ai/sol/token/" + mint + "\n\nI-watchlist mo, hintayin mag-15k para sa CONFIRM.")
         print("EARLY " + sym + " MC " + str(int(mcp)) + " 3/3", flush=True)
     print("DEBUG EARLY: Total " + str(STATS["early_total"]) + " | Alert " + str(STATS.get("early_alert", 0)), flush=True)
 def check_confirm(mint, pair):
@@ -344,10 +307,8 @@ def check_confirm(mint, pair):
     HIST[mint] = {"t": now, "h": holders, "v": vol, "top": top10, "dev": dev}
     return score, det
 def scan_confirm():
-    pairs = get_pairs(use_dex=True)
+    pairs = get_pairs()
     for p in pairs:
-        if str(p.get("dexId", "")).lower() not in ("pumpfun", "pump.fun"):
-            continue
         mint = (p.get("baseToken", {}) or {}).get("address", "")
         if not mint or mint in SENT_C:
             continue
@@ -379,7 +340,7 @@ def loop_early():
             scan_early()
         except Exception as e:
             print("Early loop fail " + str(e), flush=True)
-        time.sleep(5)
+        time.sleep(15)
 def loop_confirm():
     while True:
         try:
@@ -388,8 +349,8 @@ def loop_confirm():
             print("Confirm loop fail " + str(e), flush=True)
         time.sleep(60)
 def main_loop():
-    send("V12.2 COMBO FIXED ON! EARLY 5s + CONFIRM 60s 3 sources")
-    print("V12.2 COMBO FIXED ON - 2 scanners running", flush=True)
+    send("V12.3 COMBO FIXED ON! Dex Profiles + 15s EARLY + 60s CONFIRM")
+    print("V12.3 COMBO FIXED ON - 2 scanners running", flush=True)
     threading.Thread(target=loop_early, daemon=True).start()
     threading.Thread(target=loop_confirm, daemon=True).start()
     while True:
