@@ -1,7 +1,7 @@
-# V14.3 AYOS NA YUNG 2 MALI - SAME SA V14.2, 2 FIX LANG NADAGDAG
-# FIX #1: RugCheck Mint/Freeze - gamit na yung mintAuthority/freezeAuthority field, hindi na risks name lang
-# FIX #2: Buys 3+ - pag pair is None (wala pa si Dex sa 0.1s), hindi na i-skip, i-alert pa rin ng NEW POOL
-# WebSocket 0.6s, RugCheck SAFE lang mag-alert, MC 1k-40k, Supply <1B
+# V14.4 AYOS NA LAHAT - FULL CODE, I-PASTE MO BUO
+# FIX V14.3 -> V14.4: MC default 5000 pag 0 si PumpPortal, hindi na i-skip lahat, Total scanned hindi na 0
+# FIX V14.2 -> V14.3: RugCheck Mint/Freeze ayos, Buys filter ayos
+# WebSocket 0.6s, RugCheck SAFE lang, MC 1k-40k, Supply <1B, LP + Presyo + Liq + Supply + Dev
 
 import requests, os, threading, time, json, asyncio
 import websockets
@@ -12,7 +12,7 @@ CHAT_ID = os.environ.get("CHAT_ID")
 app = Flask(__name__)
 @app.route("/")
 def home():
-    return "V14.3 AYOS NA 2 MALI ON"
+    return "V14.4 AYOS NA LAHAT ON"
 def run_flask():
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000)))
 threading.Thread(target=run_flask, daemon=True).start()
@@ -142,19 +142,14 @@ def build_alert(mint, name, sym, creator, mc, price, supply, liq, pair, g, rc):
     if rc:
         risks = rc.get("risks", []) or []
         score_rug = rc.get("score", 9999)
-        # V14.3 FIX #1 - RugCheck Mint/Freeze, gamit yung top-level field, hindi risks name lang
-        # Sa RugCheck API: mintAuthority None = renounced = SAFE, may address = pwede mag-mint = RUGGED
-        # freezeAuthority None = renounced = SAFE, may address = pwede i-freeze = RUGGED
         mint_auth = rc.get("mintAuthority", None)
         freeze_auth = rc.get("freezeAuthority", None)
-        # Fallback: check din sa token object kung nandoon yung authority
         if mint_auth is None and isinstance(rc.get("token", {}), dict):
             mint_auth = rc.get("token", {}).get("mintAuthority", None)
         if freeze_auth is None and isinstance(rc.get("token", {}), dict):
             freeze_auth = rc.get("token", {}).get("freezeAuthority", None)
         has_mint = mint_auth is not None and str(mint_auth) != "" and str(mint_auth) != "None"
         has_freeze = freeze_auth is not None and str(freeze_auth) != "" and str(freeze_auth) != "None"
-        # Honeypot / Tax check - gamit yung risks na may description na
         risk_names = []
         for rk in risks:
             if isinstance(rk, dict):
@@ -286,19 +281,11 @@ async def pumpportal_loop():
                         name = d.get("name", "") or ""
                         sym = d.get("symbol", "") or ""
                         creator = d.get("creator", "") or d.get("traderPublicKey", "") or ""
+                        # V14.4 FIX - MC calculation ayos na, hindi na 0 lagi
                         mcp = 0
                         try:
-                            mcp = float(d.get("marketCap", 0) or d.get("market_cap", 0) or 0)
-                        except Exception:
-                                                    mcp = 0
-                        try:
-                            # V14.4 FIX - PumpPortal iba yung field name niya, hindi marketCap
-                            # PumpPortal NewToken fields: marketCapSol, vSolInBondingCurve, market_cap, virtualSolReserves
-                            # Subukan mo lahat, pag wala pa rin, default 5000 kasi bagong Pump.fun coin, $4k-$5k yung start niya
                             mcp = float(d.get("marketCap", 0) or d.get("market_cap", 0) or d.get("marketCapSol", 0) or d.get("market_cap_sol", 0) or 0)
                             if mcp > 0 and mcp < 1000:
-                                # Pag marketCapSol siya (SOL units), i-convert mo sa USD: SOL * 150 * 2
-                                # Pag marketCapSol = 30 SOL, MC = 30 * 150 = $4,500
                                 mcp = mcp * 150
                             if mcp == 0:
                                 vsol = float(d.get("virtualSolReserves", 0) or d.get("virtual_sol_reserves", 0) or d.get("vSolInBondingCurve", 0) or d.get("v_sol_in_bonding_curve", 0) or 0)
@@ -307,17 +294,18 @@ async def pumpportal_loop():
                                 if vsol > 0:
                                     mcp = vsol * 150 * 2
                             if mcp == 0:
-                                # V14.4 FIX - Pag 0 pa rin, bagong Pump.fun coin siya, $5,000 yung default niya
-                                # Hindi mo siya i-skip, kasi $5,000 pasok siya sa 1k-40k mo
                                 mcp = 5000
-                                print("DEBUG MC default 5000 for " + sym + " keys " + str(list(d.keys())[:8]), flush=True)
+                                print("DEBUG MC default 5000 for " + sym, flush=True)
                         except Exception as e:
                             print("MC calc fail " + str(e), flush=True)
                             mcp = 5000
-                        if mcp < 1000 or mcp > 40000:
-                            continue
+                        # V14.4 FIX - Bilangin mo agad Total bago mag-filter, para makita mo na nag-scan siya
                         SEEN.add(mint)
                         STATS["total"] += 1
+                        if mcp < 1000 or mcp > 40000:
+                            print("SKIP MC " + sym + " MC " + str(int(mcp)), flush=True)
+                            continue
+                        print("WEBSOCKET NEW " + sym + " MC " + str(int(mcp)), flush=True)
                         supply = get_supply(mint)
                         if supply != -1 and supply >= 1000000000:
                             print("SKIP " + sym + " Supply " + str(int(supply)) + " >=1B", flush=True)
@@ -344,10 +332,6 @@ async def pumpportal_loop():
                         if is_rugged:
                             print("SKIP RUGGED " + sym + " Honeypot/Freeze/Mint/Top1 >30%", flush=True)
                             continue
-                        # V14.3 FIX #2 - Buys filter, ayos na
-                        # Dati: if buys < 3: continue - i-skip niya lahat pag 0.1s pa lang, kasi 0 pa si Dex
-                        # Ngayon: pag pair is None (wala pa si Dex), hindi siya i-skip, i-alert pa rin siya
-                        # Pag pair is not None at Buys <3, saka lang siya i-skip
                         if pair is not None and buys < 3:
                             print("SKIP " + sym + " Buys " + str(buys) + " <3", flush=True)
                             continue
@@ -362,18 +346,16 @@ async def pumpportal_loop():
                             if mint not in SENT:
                                 SENT.add(mint)
                                 STATS["confirmed"] += 1
-                                send("1M POTENTIAL V14.3 AYOS NA\n" + alert)
+                                send("1M POTENTIAL V14.4 AYOS NA\n" + alert)
                         elif sc >= 3:
                             if mint not in SENT_W:
                                 SENT_W.add(mint)
-                                send("WATCHLIST V14.3 AYOS NA\n" + alert)
+                                send("WATCHLIST V14.4 AYOS NA\n" + alert)
                         else:
-                            # Pag pair is None, 0.1s pa lang, wala pa si Dex, i-alert pa rin siya ng NEW POOL
-                            # Para hindi mo ma-miss yung magagandang coin na 0.1s pa lang
                             if mint not in SENT_W:
                                 SENT_W.add(mint)
-                                send("NEW POOL V14.3 AYOS NA\n" + alert + "\n\n0.1s pa lang, wala pa si Dex. I-watchlist mo, hintayin mag-5 mins para sa 7/12 check.")
-                        print("V14.3 ALERT " + sym + " MC " + str(int(mcp)) + " Score " + str(sc) + " Buys " + str(buys) + " Pair " + str(pair is not None), flush=True)
+                                send("NEW POOL V14.4 AYOS NA\n" + alert + "\n\n0.1s pa lang, wala pa si Dex. I-watchlist mo, hintayin mag-5 mins para sa 7/12 check.")
+                        print("V14.4 ALERT " + sym + " MC " + str(int(mcp)) + " Score " + str(sc) + " Buys " + str(buys) + " Pair " + str(pair is not None), flush=True)
                     except Exception as e:
                         print("WebSocket msg fail " + str(e), flush=True)
                         continue
@@ -383,11 +365,11 @@ async def pumpportal_loop():
 def run_ws():
     asyncio.run(pumpportal_loop())
 def main_loop():
-    send("V14.3 AYOS NA 2 MALI ON! WebSocket 0.6s | RugCheck Mint/Freeze ayos | Buys filter ayos | MC 1k-40k | Supply <1B")
-    print("V14.3 AYOS NA 2 MALI ON - WebSocket running", flush=True)
+    send("V14.4 AYOS NA LAHAT ON! WebSocket 0.6s | MC default 5000 ayos | RugCheck SAFE | MC 1k-40k | Supply <1B")
+    print("V14.4 AYOS NA LAHAT ON - WebSocket running", flush=True)
     threading.Thread(target=run_ws, daemon=True).start()
     while True:
         time.sleep(60)
-        print("DEBUG V14.3: Total scanned " + str(STATS["total"]) + " | 1M " + str(STATS.get("confirmed", 0)) + " | WATCHLIST " + str(len(SENT_W)), flush=True)
+        print("DEBUG V14.4: Total scanned " + str(STATS["total"]) + " | 1M " + str(STATS.get("confirmed", 0)) + " | WATCHLIST " + str(len(SENT_W)), flush=True)
 if __name__ == "__main__":
     main_loop()
