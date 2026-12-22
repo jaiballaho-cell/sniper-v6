@@ -1,98 +1,66 @@
-# V11.6.8 FINAL FIXED SYNTAX - WALANG EMOJI SA LOOB NG CODE PARA HINDI MAPUTOL SA COPY PASTE
-# BONDING $1M CHECKLIST MC 15k-40k, 5-15 mins old
-# [1] Dev <5% at hindi nagbebenta
-# [2] Bundles <15%
-# [3] Dev History 0-3
-# [4] Holder Growth +20 in 5 mins
-# [5] Vol1H dumoble in 5 mins
-# [6] Smart 3+
-# [7] Buys 70% / Sells 30%
-# [8] X Mentions 10+ (Proxy: Website+X)
-# [9] Top10 bumababa
-# 7/9 = $1M POTENTIAL
+# V12 COMBO - V11.9 EARLY + V11.8 CONFIRM SA IISANG FILE
+# Scanner 1 EARLY: 5s, 1k-10k, 3 checks (Dev, Bund, DevHist) -> EARLY ALERT
+# Scanner 2 CONFIRM: 60s, 5k-40k, 11 checks (+ Growth, Vol, Smart, Buys, WebX, Top10, WalletAge, Narrative) -> 8/11 = 1M POTENTIAL, 6/11 = WATCHLIST
+# 1 Render service lang, 2 threads
 
-import requests
-import os
-import threading
-import time
+import requests, os, threading, time, re
 from flask import Flask
 from collections import Counter
-
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
 CHAT_ID = os.environ.get("CHAT_ID")
-X_BEARER = os.environ.get("X_BEARER_TOKEN", "")
-
 app = Flask(__name__)
-
 @app.route("/")
 def home():
-    return "V11.6.8 FINAL FIXED SYNTAX ON"
-
+    return "V12 COMBO ON - EARLY + CONFIRM"
 def run_flask():
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000)))
-
 threading.Thread(target=run_flask, daemon=True).start()
-
 STATS = Counter()
-SEEN = {}
+SEEN_E = set()
+SEEN_C = set()
 HIST = {}
-SENT = set()
-
+SENT_E = set()
+SENT_C = set()
+SENT_W = set()
 def send(m):
     if not BOT_TOKEN or not CHAT_ID:
         return
     try:
-        requests.post(
-            "https://api.telegram.org/bot" + BOT_TOKEN + "/sendMessage",
-            json={"chat_id": CHAT_ID, "text": m, "disable_web_page_preview": True},
-            timeout=10,
-        )
+        requests.post("https://api.telegram.org/bot" + BOT_TOKEN + "/sendMessage", json={"chat_id": CHAT_ID, "text": m, "disable_web_page_preview": True}, timeout=10)
     except Exception as e:
         print("Telegram Fail " + str(e), flush=True)
-
 def get_gmgn(mint):
     try:
-        r = requests.get(
-            "https://gmgn.ai/api/v1/token_info/sol/" + mint,
-            headers={"User-Agent": "Mozilla/5.0"}, timeout=10,
-        )
+        r = requests.get("https://gmgn.ai/api/v1/token_info/sol/" + mint, headers={"User-Agent": "Mozilla/5.0"}, timeout=8)
         if r.status_code != 200:
             return None
         return r.json().get("data", {}) or {}
     except Exception:
         return None
-
-def get_smart_count(mint):
+def get_smart(mint):
     try:
-        r = requests.get(
-            "https://gmgn.ai/api/v1/token_smart_money/sol/" + mint + "?limit=10",
-            headers={"User-Agent": "Mozilla/5.0"}, timeout=10,
-        )
+        r = requests.get("https://gmgn.ai/api/v1/token_smart_money/sol/" + mint + "?limit=10", headers={"User-Agent": "Mozilla/5.0"}, timeout=8)
         if r.status_code != 200:
             return 0
         smarts = r.json().get("data", []) or []
-        passed = 0
+        c = 0
         for s in smarts[:10]:
-            pnl30 = float(s.get("pnl_30d", 0) or 0)
-            pnl90 = float(s.get("pnl_90d", 0) or 0)
-            win = float(s.get("win_rate", 0) or 0)
-            if 0 < win <= 1:
-                win = win * 100
-            trades = int(float(s.get("trade_count", 0) or 0))
-            if (pnl30 >= 30 or pnl90 >= 30) and win >= 55 and 50 <= trades <= 100:
-                passed += 1
-        return passed
+            p30 = float(s.get("pnl_30d", 0) or 0)
+            p90 = float(s.get("pnl_90d", 0) or 0)
+            w = float(s.get("win_rate", 0) or 0)
+            if 0 < w <= 1:
+                w = w * 100
+            t = int(float(s.get("trade_count", 0) or 0))
+            if (p30 >= 30 or p90 >= 30) and w >= 55 and 20 <= t <= 200:
+                c += 1
+        return c
     except Exception:
         return 0
-
-def get_dev_history(creator):
+def get_dev_hist(creator):
     if not creator:
         return -1
     try:
-        r = requests.get(
-            "https://frontend-api-v3.pump.fun/coins/user-created?address=" + creator + "&offset=0&limit=20",
-            headers={"User-Agent": "Mozilla/5.0"}, timeout=10,
-        )
+        r = requests.get("https://frontend-api-v3.pump.fun/coins/user-created?address=" + creator + "&offset=0&limit=20", headers={"User-Agent": "Mozilla/5.0"}, timeout=8)
         if r.status_code != 200:
             return -1
         coins = r.json() or []
@@ -101,215 +69,270 @@ def get_dev_history(creator):
         return len(coins)
     except Exception:
         return -1
-
-def get_x_mentions(symbol, mint):
-    if not X_BEARER:
-        return -1, "X Mentions: No X API key - PROXY lang"
+def get_wallet_age(creator):
+    if not creator:
+        return -1, "UNKNOWN"
     try:
-        q = symbol if symbol else mint
-        r = requests.get(
-            "https://api.twitter.com/2/tweets/search/recent?query=" + q + "&max_results=10",
-            headers={"Authorization": "Bearer " + X_BEARER},
-            timeout=10,
-        )
-        if r.status_code != 200:
-            return -1, "X Mentions: X API fail - PROXY lang"
-        tweets = r.json().get("data", []) or []
-        return len(tweets), "X Mentions " + str(len(tweets)) + " tweets"
+        r = requests.get("https://public-api.solscan.io/account/" + creator, headers={"User-Agent": "Mozilla/5.0"}, timeout=8)
+        if r.status_code == 200:
+            d = r.json() or {}
+            first = d.get("firstTxTime", 0) or d.get("first_tx_time", 0) or 0
+            if first and float(first) > 0:
+                f = float(first)
+                if f > 1000000000000:
+                    f = f / 1000
+                return (time.time() - f) / 86400, "Solscan"
     except Exception:
-        return -1, "X Mentions: Fail - PROXY lang"
-
-def check_bonding_checklist(mint, pair):
-    score = 0
-    details = []
-    now = time.time()
-    g = get_gmgn(mint)
-    if not g:
-        return 0, ["GMGN: No data - SKIP"]
-    creator = str(g.get("creator", "") or g.get("dev", "") or g.get("creator_address", "") or "")
-    holders = int(float(g.get("holder_count", 0) or 0))
-    top10 = float(g.get("top10_holder_rate", 0) or 0)
-    if top10 <= 1 and top10 > 0:
-        top10 = top10 * 100
-    dev_pct = float(g.get("dev_holding_pct", 0) or 0)
-    if 0 < dev_pct <= 1:
-        dev_pct = dev_pct * 100
-    bundle_pct = float(g.get("bundle_pct", 0) or 0)
-    if 0 < bundle_pct <= 1:
-        bundle_pct = bundle_pct * 100
-    sniper = float(g.get("sniper_count", 0) or 0)
-    fresh = float(g.get("fresh_wallet_count", 0) or 0)
-    fresh_pct = ((sniper + fresh) / holders * 100) if holders > 0 else 0
-    details.append("INFO Fresh/Sniper " + str(round(fresh_pct, 1)) + "% (info lang)")
-    mc = float(pair.get("fdv", 0) or pair.get("marketCap", 0) or 0)
-    if mc < 15000:
-        return -1, ["WATCH MC " + str(int(mc)) + " < 15k pa - hintayin mag-15k"]
-    if mc > 40000:
-        return 0, ["MC " + str(int(mc)) + " > 40k - Lumagpas na, SKIP"]
-    vol_h1 = float((pair.get("volume", {}) or {}).get("h1", 0) or 0)
-    txns = (pair.get("txns", {}) or {}).get("h1", {}) or {}
-    buys = int(txns.get("buys", 0) or 0)
-    sells = int(txns.get("sells", 0) or 0)
-    info = pair.get("info", {}) or {}
-    websites = info.get("websites", []) or []
-    socials = info.get("socials", []) or []
-    has_x = any(str(s.get("type", "")).lower() in ("twitter", "x") for s in socials)
-    has_web = len(websites) > 0
-    symbol = (pair.get("baseToken", {}) or {}).get("symbol", "")
-    if mint not in HIST:
-        HIST[mint] = {"first_time": now, "first_holders": holders, "first_vol": vol_h1, "first_top10": top10, "first_dev": dev_pct}
-        return -1, ["WATCH First sight - save lang, balikan after 5 mins"]
-    h = HIST[mint]
-    elapsed = now - h["first_time"]
-    if elapsed < 300:
-        return -1, ["WATCH " + str(int(elapsed)) + "s pa lang, wait pa ng " + str(int(300 - elapsed)) + "s"]
-    first_dev = h["first_dev"]
-    dev_sold = first_dev - dev_pct
-    if dev_pct <= 5 and dev_sold < 2:
-        score += 1
-        details.append("[1/9] OK Dev " + str(round(dev_pct, 1)) + "% (<5%) hindi nagbebenta sold " + str(round(dev_sold, 1)) + "%")
-    else:
-        details.append("[1/9] X Dev " + str(round(dev_pct, 1)) + "% (>5%) o nagbenta sold " + str(round(dev_sold, 1)) + "%")
-    if bundle_pct <= 15:
-        score += 1
-        details.append("[2/9] OK Bundles " + str(round(bundle_pct, 1)) + "% (<15%)")
-    else:
-        details.append("[2/9] X Bundles " + str(round(bundle_pct, 1)) + "% (>15%)")
-    dev_count = get_dev_history(creator)
-    if dev_count == -1:
-        details.append("[3/9] WARN Dev History UNKNOWN - 0 points")
-    elif dev_count <= 3:
-        score += 1
-        details.append("[3/9] OK Dev History " + str(dev_count) + " coins (0-3)")
-    else:
-        details.append("[3/9] X Dev History " + str(dev_count) + " coins (>3)")
-    growth = holders - h["first_holders"]
-    if growth >= 20:
-        score += 1
-        details.append("[4/9] OK Holder Growth +" + str(growth) + " in " + str(int(elapsed / 60)) + " mins (>=+20)")
-    else:
-        details.append("[4/9] X Holder Growth +" + str(growth) + " (<+20)")
-    first_vol = h["first_vol"] or 1
-    vol_mult = vol_h1 / first_vol if first_vol > 0 else 0
-    if vol_mult >= 2.0:
-        score += 1
-        details.append("[5/9] OK Vol " + str(round(vol_mult, 1)) + "x (>=2x) " + str(int(first_vol)) + " -> " + str(int(vol_h1)))
-    else:
-        details.append("[5/9] X Vol " + str(round(vol_mult, 1)) + "x (<2x)")
-    smart_count = get_smart_count(mint)
-    if smart_count >= 3:
-        score += 1
-        details.append("[6/9] OK Smart " + str(smart_count) + " wallets (>=3)")
-    else:
-        details.append("[6/9] X Smart " + str(smart_count) + " wallets (<3)")
-    total_tx = buys + sells
-    sell_ratio = (sells / total_tx * 100) if total_tx > 0 else 0
-    if sells > 0 and 15 <= sell_ratio <= 40:
-        score += 1
-        details.append("[7/9] OK Buys " + str(buys) + " Sells " + str(sells) + " SellRatio " + str(int(sell_ratio)) + "% (15-40%)")
-    else:
-        details.append("[7/9] X Buys " + str(buys) + " Sells " + str(sells) + " SellRatio " + str(int(sell_ratio)) + "%")
-    mentions, mention_msg = get_x_mentions(symbol, mint)
-    if mentions == -1:
-        if has_web and has_x:
-            score += 1
-            details.append("[8/9] OK X Mentions PROXY: Website + X meron")
-        else:
-            details.append("[8/9] X X Mentions PROXY: Website " + str(has_web) + " X " + str(has_x))
-    elif mentions >= 10:
-        score += 1
-        details.append("[8/9] OK X Mentions " + str(mentions) + " tweets (>=10)")
-    else:
-        details.append("[8/9] X X Mentions " + str(mentions) + " tweets (<10)")
-    first_top10 = h["first_top10"]
-    if top10 < first_top10:
-        score += 1
-        details.append("[9/9] OK Top10 " + str(round(first_top10, 1)) + "% -> " + str(round(top10, 1)) + "% (bumababa)")
-    else:
-        details.append("[9/9] X Top10 " + str(round(first_top10, 1)) + "% -> " + str(round(top10, 1)) + "% (tumataas)")
-    HIST[mint] = {"first_time": now, "first_holders": holders, "first_vol": vol_h1, "first_top10": top10, "first_dev": dev_pct}
-    return score, details
-
-def scan_once():
+        pass
+    try:
+        r = requests.get("https://gmgn.ai/api/v1/wallet_info/sol/" + creator, headers={"User-Agent": "Mozilla/5.0"}, timeout=8)
+        if r.status_code == 200:
+            d = r.json().get("data", {}) or {}
+            trades = int(float(d.get("trade_count", 0) or 0))
+            if trades > 20:
+                return 30, "GMGN trades>20"
+    except Exception:
+        pass
+    return -1, "UNKNOWN"
+def check_narrative(name, symbol):
+    trending = ["ai", "agent", "gpt", "trump", "elon", "musk", "doge", "pepe", "bonk", "wif", "popcat", "pnut", "goat", "fart", "chill", "grok", "sol", "pump", "moon", "gem", "alpha", "degen", "meme", "cat", "dog", "frog", "bull", "bear", "king", "baby", "mega", "super", "hyper", "turbo", "rocket", "diamond", "gold", "shib", "floki", "brett", "maga", "usa", "anime", "ghibli", "labubu", "jelly", "pengu"]
+    text = (str(name or "") + " " + str(symbol or "")).lower()
+    has_tr = any(k in text for k in trending)
+    clean = re.sub(r"[^a-z]", "", text)
+    is_gib = False
+    if len(clean) >= 8:
+        vowels = sum(1 for ch in clean if ch in "aeiou")
+        if vowels == 0:
+            is_gib = True
+        if re.search(r"[bcdfghjklmnpqrstvwxz]{6,}", clean):
+            is_gib = True
+    if len(clean) > 15 and not has_tr:
+        is_gib = True
+    if is_gib:
+        return False, "Narrative GIBBERISH " + str(name)
+    if has_tr:
+        return True, "Narrative OK trending " + str(name)
+    if len(str(name or "").strip()) >= 3 and len(str(name or "").strip()) <= 30:
+        return True, "Narrative OK readable " + str(name)
+    return False, "Narrative WEAK " + str(name)
+def get_pairs():
     pairs = []
     try:
-        d2 = requests.get(
-            "https://frontend-api-v3.pump.fun/coins?offset=0&limit=50&sort=created_timestamp&order=DESC&includeNsfw=false",
-            timeout=10, headers={"User-Agent": "Mozilla/5.0"}
-        ).json()
+        d2 = requests.get("https://frontend-api-v3.pump.fun/coins?offset=0&limit=50&sort=created_timestamp&order=DESC&includeNsfw=false", timeout=8, headers={"User-Agent": "Mozilla/5.0"}).json()
         if isinstance(d2, dict):
             d2 = d2.get("coins", []) or d2.get("data", []) or []
         for c in d2:
             if not isinstance(c, dict):
                 continue
-            mint = c.get("mint", "") or c.get("mint_address", "") or ""
+            mint = c.get("mint", "") or ""
             if not mint:
                 continue
-            mc_val = float(c.get("usd_market_cap", 0) or c.get("market_cap", 0) or c.get("marketCap", 0) or c.get("usdMarketCap", 0) or 0)
-            vol24 = float(c.get("volume_24h", 0) or c.get("volume", 0) or c.get("volume24h", 0) or 0)
-            buys = int(c.get("num_buy", 0) or c.get("numBuys", 0) or c.get("buys", 0) or 0)
-            sells = int(c.get("num_sell", 0) or c.get("numSells", 0) or c.get("sells", 0) or 0)
-            web = c.get("website", "") or c.get("website_url", "") or ""
-            tw = c.get("twitter", "") or c.get("x", "") or c.get("twitter_url", "") or ""
-            pairs.append({
-                "dexId": "pumpfun",
-                "baseToken": {"address": mint, "name": c.get("name", ""), "symbol": c.get("symbol", "")},
-                "fdv": mc_val,
-                "volume": {"h1": vol24 / 24 if vol24 > 0 else 0},
-                "txns": {"h1": {"buys": buys, "sells": sells}},
-                "info": {
-                    "websites": [{"url": web}] if web else [],
-                    "socials": [{"type": "twitter", "url": tw}] if tw else []
-                }
-            })
+            mcv = float(c.get("usd_market_cap", 0) or c.get("market_cap", 0) or c.get("marketCap", 0) or 0)
+            v24 = float(c.get("volume_24h", 0) or c.get("volume", 0) or 0)
+            pairs.append({"dexId": "pumpfun", "baseToken": {"address": mint, "name": c.get("name", ""), "symbol": c.get("symbol", "")}, "fdv": mcv, "volume": {"h1": v24 / 24 if v24 > 0 else 0}, "txns": {"h1": {"buys": int(c.get("num_buy", 0) or 0), "sells": int(c.get("num_sell", 0) or 0)}}, "info": {"websites": [{"url": c.get("website", "")}] if c.get("website") else [], "socials": [{"type": "twitter", "url": c.get("twitter", "")}] if c.get("twitter") else []}})
     except Exception as e:
-        print("Source Pump.fun fail " + str(e), flush=True)
+        print("Pump.fun fail " + str(e), flush=True)
     try:
-        d1 = requests.get(
-            "https://api.dexscreener.com/latest/dex/search?q=pump",
-            timeout=10, headers={"User-Agent": "Mozilla/5.0"}
-        ).json()
+        d1 = requests.get("https://api.dexscreener.com/latest/dex/search?q=pump", timeout=8, headers={"User-Agent": "Mozilla/5.0"}).json()
         pairs += d1.get("pairs", []) or []
     except Exception as e:
-        print("Source DexScreener fail " + str(e), flush=True)
-    print("Source: " + str(len(pairs)) + " pairs na-scan", flush=True)
+        print("Dex fail " + str(e), flush=True)
+    return pairs
+def scan_early():
+    pairs = get_pairs()
     for p in pairs:
-        dex = str(p.get("dexId", "")).lower()
-        if dex not in ("pumpfun", "pump.fun"):
+        if str(p.get("dexId", "")).lower() not in ("pumpfun", "pump.fun"):
             continue
         mint = (p.get("baseToken", {}) or {}).get("address", "")
-        if not mint or mint in SENT:
+        if not mint or mint in SENT_E or mint in SEEN_E:
             continue
-        mc_pre = float(p.get("fdv", 0) or p.get("marketCap", 0) or 0)
-        if mc_pre < 1000 or mc_pre > 40000:
+        mcp = float(p.get("fdv", 0) or p.get("marketCap", 0) or 0)
+        if mcp < 1000 or mcp > 10000:
+            continue
+        SEEN_E.add(mint)
+        STATS["early_total"] += 1
+        name = (p.get("baseToken", {}) or {}).get("name", "")
+        sym = (p.get("baseToken", {}) or {}).get("symbol", "")
+        g = get_gmgn(mint)
+        if not g:
+            continue
+        creator = str(g.get("creator", "") or g.get("dev", "") or "")
+        dev = float(g.get("dev_holding_pct", 0) or 0)
+        if 0 < dev <= 1:
+            dev = dev * 100
+        bund = float(g.get("bundle_pct", 0) or 0)
+        if 0 < bund <= 1:
+            bund = bund * 100
+        if dev > 5 or bund > 15:
+            continue
+        dc = get_dev_hist(creator)
+        if dc == -1 or dc > 3:
+            continue
+        SENT_E.add(mint)
+        STATS["early_alert"] += 1
+        is_tr = any(k in (str(name) + " " + str(sym)).lower() for k in ["trump", "maga", "elon", "doge", "pepe", "bonk", "ai", "agent", "meme", "cat", "dog"])
+        tag = "VIP TRENDING" if is_tr else "EARLY"
+        send(tag + " ALERT - " + name + " (" + sym + ")\nMC " + str(int(mcp)) + " - 5 seconds pa lang!\n3/3 pumasa: Dev " + str(round(dev, 1)) + "% Bund " + str(round(bund, 1)) + "% DevHist " + str(dc) + "\nCA: " + mint + "\nhttps://gmgn.ai/sol/token/" + mint + "\n\nI-watchlist mo, hintayin mag-15k para sa CONFIRM.")
+        print("EARLY " + sym + " MC " + str(int(mcp)) + " 3/3", flush=True)
+    print("DEBUG EARLY: Total " + str(STATS["early_total"]) + " | Alert " + str(STATS.get("early_alert", 0)), flush=True)
+def check_confirm(mint, pair):
+    score = 0
+    det = []
+    now = time.time()
+    g = get_gmgn(mint)
+    if not g:
+        return 0, ["GMGN No data"]
+    creator = str(g.get("creator", "") or g.get("dev", "") or "")
+    holders = int(float(g.get("holder_count", 0) or 0))
+    top10 = float(g.get("top10_holder_rate", 0) or 0)
+    if 0 < top10 <= 1:
+        top10 = top10 * 100
+    dev = float(g.get("dev_holding_pct", 0) or 0)
+    if 0 < dev <= 1:
+        dev = dev * 100
+    bund = float(g.get("bundle_pct", 0) or 0)
+    if 0 < bund <= 1:
+        bund = bund * 100
+    mc = float(pair.get("fdv", 0) or pair.get("marketCap", 0) or 0)
+    if mc < 5000:
+        return -1, ["WATCH MC " + str(int(mc)) + " < 5k"]
+    if mc > 40000:
+        return 0, ["MC > 40k SKIP"]
+    vol = float((pair.get("volume", {}) or {}).get("h1", 0) or 0)
+    tx = (pair.get("txns", {}) or {}).get("h1", {}) or {}
+    buys = int(tx.get("buys", 0) or 0)
+    sells = int(tx.get("sells", 0) or 0)
+    info = pair.get("info", {}) or {}
+    has_web = len(info.get("websites", []) or []) > 0
+    has_x = any(str(s.get("type", "")).lower() in ("twitter", "x") for s in (info.get("socials", []) or []))
+    name = (pair.get("baseToken", {}) or {}).get("name", "")
+    symbol = (pair.get("baseToken", {}) or {}).get("symbol", "")
+    if mint not in HIST:
+        HIST[mint] = {"t": now, "h": holders, "v": vol, "top": top10, "dev": dev}
+        return -1, ["WATCH First sight, wait 5 mins"]
+    h = HIST[mint]
+    el = now - h["t"]
+    if el < 300:
+        return -1, ["WATCH " + str(int(el)) + "s pa lang"]
+    if dev <= 5 and (h["dev"] - dev) < 2:
+        score += 1
+        det.append("[1] OK Dev " + str(round(dev, 1)) + "%")
+    else:
+        det.append("[1] X Dev " + str(round(dev, 1)) + "%")
+    if bund <= 15:
+        score += 1
+        det.append("[2] OK Bund " + str(round(bund, 1)) + "%")
+    else:
+        det.append("[2] X Bund " + str(round(bund, 1)) + "%")
+    dc = get_dev_hist(creator)
+    if dc == -1:
+        det.append("[3] WARN DevHist UNKNOWN")
+    elif dc <= 3:
+        score += 1
+        det.append("[3] OK DevHist " + str(dc))
+    else:
+        det.append("[3] X DevHist " + str(dc))
+    gr = holders - h["h"]
+    if gr >= 10:
+        score += 1
+        det.append("[4] OK Growth +" + str(gr))
+    else:
+        det.append("[4] X Growth +" + str(gr))
+    vm = vol / (h["v"] or 1) if h["v"] > 0 else 0
+    if vm >= 1.5:
+        score += 1
+        det.append("[5] OK Vol " + str(round(vm, 1)) + "x")
+    else:
+        det.append("[5] X Vol " + str(round(vm, 1)) + "x")
+    sm = get_smart(mint)
+    if sm >= 1:
+        score += 1
+        det.append("[6] OK Smart " + str(sm))
+    else:
+        det.append("[6] X Smart 0")
+    tot = buys + sells
+    sr = (sells / tot * 100) if tot > 0 else 0
+    if sells > 0 and 15 <= sr <= 40:
+        score += 1
+        det.append("[7] OK Buys " + str(buys) + " Sells " + str(sells))
+    else:
+        det.append("[7] X Buys " + str(buys) + " Sells " + str(sells))
+    if has_web and has_x:
+        score += 1
+        det.append("[8] OK Web+X")
+    else:
+        det.append("[8] X Web " + str(has_web) + " X " + str(has_x))
+    if top10 < h["top"]:
+        score += 1
+        det.append("[9] OK Top10 " + str(round(h["top"], 1)) + " -> " + str(round(top10, 1)))
+    else:
+        det.append("[9] X Top10 " + str(round(h["top"], 1)) + " -> " + str(round(top10, 1)))
+    age_days, age_src = get_wallet_age(creator)
+    if age_days == -1:
+        det.append("[10] WARN Wallet Age UNKNOWN")
+    elif age_days >= 7:
+        score += 1
+        det.append("[10] OK Wallet Age " + str(int(age_days)) + " days")
+    else:
+        det.append("[10] X Wallet Age " + str(round(age_days, 1)) + " days")
+    nar_ok, nar_msg = check_narrative(name, symbol)
+    if nar_ok:
+        score += 1
+        det.append("[11] OK " + nar_msg)
+    else:
+        det.append("[11] X " + nar_msg)
+    HIST[mint] = {"t": now, "h": holders, "v": vol, "top": top10, "dev": dev}
+    return score, det
+def scan_confirm():
+    pairs = get_pairs()
+    for p in pairs:
+        if str(p.get("dexId", "")).lower() not in ("pumpfun", "pump.fun"):
+            continue
+        mint = (p.get("baseToken", {}) or {}).get("address", "")
+        if not mint or mint in SENT_C:
+            continue
+        mcp = float(p.get("fdv", 0) or p.get("marketCap", 0) or 0)
+        if mcp < 1000 or mcp > 40000:
             continue
         now = time.time()
-        if mint in SEEN and now - SEEN[mint] < 60:
+        if mint in SEEN_C and now - SEEN_C[mint] < 60:
             continue
-        SEEN[mint] = now
-        STATS["total"] += 1
+        SEEN_C[mint] = now
+        STATS["confirm_total"] += 1
         name = (p.get("baseToken", {}) or {}).get("name", "")
-        symbol = (p.get("baseToken", {}) or {}).get("symbol", "")
-        score, details = check_bonding_checklist(mint, p)
-        if score == -1:
-            print("BONDING WATCH " + symbol + " MC " + str(int(mc_pre)) + " - " + details[0], flush=True)
+        sym = (p.get("baseToken", {}) or {}).get("symbol", "")
+        sc, det = check_confirm(mint, p)
+        if sc == -1:
             continue
-        print("BONDING CHECK " + symbol + " MC " + str(int(mc_pre)) + " Score " + str(score) + "/9", flush=True)
-        if score >= 7:
-            SENT.add(mint)
-            STATS["confirmed"] += 1
-            send("1M POTENTIAL - BONDING CHECKLIST\n\n" + name + " (" + symbol + ")\nMC " + str(int(mc_pre)) + " - Bonding pa lang! 5-15 mins old\nScore " + str(score) + "/9\n\n" + "\n".join(details) + "\n\nCA: " + mint + "\nhttps://gmgn.ai/sol/token/" + mint + "\n\n7/9 = 1M POTENTIAL, i-watchlist mo\n4/9 = Migrate lang, 69k tapos patay\n2/9 = Rug, skip mo na\n\nHINDI 100% na mag-1M. Early warning lang. DYOR, huwag all-in.")
-            print("1M POTENTIAL " + symbol + " Score " + str(score) + "/9", flush=True)
-        else:
-            STATS["rug"] += 1
-    print("DEBUG BONDING CHECKLIST: Total " + str(STATS["total"]) + " | 1M Potential " + str(STATS.get("confirmed", 0)) + " | Fail " + str(STATS.get("rug", 0)), flush=True)
-
-def main_loop():
-    send("V11.6.8 FINAL FIXED SYNTAX ON! MC 15k-40k | 7/9 = 1M POTENTIAL")
-    print("V11.6.8 FINAL FIXED SYNTAX ON - Scanner running", flush=True)
+        print("CONFIRM CHECK " + sym + " MC " + str(int(mcp)) + " Score " + str(sc) + "/11", flush=True)
+        if sc >= 8:
+            SENT_C.add(mint)
+            STATS["confirm_alert"] += 1
+            send("CONFIRM 8/11 - 1M POTENTIAL\n" + name + " (" + sym + ")\nMC " + str(int(mcp)) + " Score " + str(sc) + "/11\n" + "\n".join(det) + "\nCA: " + mint + "\nhttps://gmgn.ai/sol/token/" + mint + "\n\n8/11 = Pwede ka na bumili, 0.1-0.2 SOL lang. DYOR.")
+        elif sc >= 6 and mint not in SENT_W:
+            SENT_W.add(mint)
+            send("WATCHLIST 6/11\n" + name + " (" + sym + ")\nMC " + str(int(mcp)) + " Score " + str(sc) + "/11\n" + "\n".join(det) + "\nCA: " + mint + "\nhttps://gmgn.ai/sol/token/" + mint)
+    print("DEBUG CONFIRM: Total " + str(STATS["confirm_total"]) + " | 1M " + str(STATS.get("confirm_alert", 0)), flush=True)
+def loop_early():
     while True:
-        scan_once()
+        try:
+            scan_early()
+        except Exception as e:
+            print("Early loop fail " + str(e), flush=True)
+        time.sleep(5)
+def loop_confirm():
+    while True:
+        try:
+            scan_confirm()
+        except Exception as e:
+            print("Confirm loop fail " + str(e), flush=True)
         time.sleep(60)
-
+def main_loop():
+    send("V12 COMBO ON! EARLY 5s 3checks + CONFIRM 60s 11checks")
+    print("V12 COMBO ON - 2 scanners running", flush=True)
+    threading.Thread(target=loop_early, daemon=True).start()
+    threading.Thread(target=loop_confirm, daemon=True).start()
+    while True:
+        time.sleep(60)
 if __name__ == "__main__":
     main_loop()
