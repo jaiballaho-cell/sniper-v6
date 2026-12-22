@@ -122,8 +122,67 @@ def check(mint, pair):
     det = []
     now = time.time()
     g = get_gmgn(mint)
+    # V13.1 FIX - Pag 403 si GMGN, hindi na 0/9 agad, gamitin yung Dex data
     if not g:
-        return 0, ["GMGN No data"]
+        # Fallback: Gamitin yung DexScreener data lang, hindi GMGN
+        # Checks na kaya ng Dex lang: [4] Growth, [5] Vol, [7] Buys/Sells, [8] Web+X, [9] Top10 (partial)
+        mc = float(pair.get("fdv", 0) or pair.get("marketCap", 0) or 0)
+        if mc < 1000 or mc > 40000:
+            return 0, ["MC out of range"]
+        vol = float((pair.get("volume", {}) or {}).get("h1", 0) or 0)
+        tx = (pair.get("txns", {}) or {}).get("h1", {}) or {}
+        buys = int(tx.get("buys", 0) or 0)
+        sells = int(tx.get("sells", 0) or 0)
+        info = pair.get("info", {}) or {}
+        has_web = len(info.get("websites", []) or []) > 0
+        has_x = any(str(s.get("type", "")).lower() in ("twitter", "x") for s in (info.get("socials", []) or []))
+        name = (pair.get("baseToken", {}) or {}).get("name", "")
+        symbol = (pair.get("baseToken", {}) or {}).get("symbol", "")
+        if mint not in HIST:
+            HIST[mint] = {"t": now, "h": 0, "v": vol, "top": 999, "dev": 0}
+            return -1, ["WATCH First sight Dex only, wait 5 mins"]
+        h = HIST[mint]
+        el = now - h["t"]
+        if el < 300:
+            return -1, ["WATCH " + str(int(el)) + "s pa lang Dex only"]
+        # [1] Dev - UNKNOWN pag GMGN 403, 0 points, hindi fail
+        det.append("[1] WARN Dev UNKNOWN GMGN 403")
+        # [2] Bund - UNKNOWN pag GMGN 403, 0 points
+        det.append("[2] WARN Bund UNKNOWN GMGN 403")
+        # [3] DevHist - UNKNOWN pag GMGN 403, 0 points
+        det.append("[3] WARN DevHist UNKNOWN GMGN 403")
+        # [4] Holder Growth - Hindi kaya ng Dex, WARN lang
+        det.append("[4] WARN Growth UNKNOWN Dex no holders")
+        # [5] Vol 2x - Kaya ng Dex
+        vm = vol / (h["v"] or 1) if h["v"] > 0 else 0
+        if vm >= 2:
+            score += 1
+            det.append("[5] OK Vol " + str(round(vm, 1)) + "x dumoble (Dex)")
+        else:
+            det.append("[5] X Vol " + str(round(vm, 1)) + "x")
+        # [6] Smart - UNKNOWN pag GMGN 403
+        det.append("[6] WARN Smart UNKNOWN GMGN 403")
+        # [7] Buys/Sells - Kaya ng Dex
+        tot = buys + sells
+        sr = (sells / tot * 100) if tot > 0 else 0
+        if sells > 0 and 15 <= sr <= 40:
+            score += 1
+            det.append("[7] OK Buys " + str(buys) + " Sells " + str(sells) + " (Dex)")
+        else:
+            det.append("[7] X Buys " + str(buys) + " Sells " + str(sells))
+        # [8] Web+X - Kaya ng Dex
+        if has_web and has_x:
+            score += 1
+            det.append("[8] OK Web+X (Dex)")
+        else:
+            det.append("[8] X Web " + str(has_web) + " X " + str(has_x))
+        # [9] Top10 - Hindi kaya ng Dex, WARN lang
+        det.append("[9] WARN Top10 UNKNOWN Dex no holders")
+        HIST[mint] = {"t": now, "h": 0, "v": vol, "top": 999, "dev": 0}
+        # V13.1: Pag Dex only, 3/9 = WATCHLIST na, kasi 3 lang yung kaya ni Dex
+        # Pag 3/3 sa Dex checks (Vol, Buys, WebX), ibig sabihin maganda siya
+        return score, det
+    # Pag 200 si GMGN, normal na 9 checks mo (yung dati mong code, tuloy lang dito)
     creator = str(g.get("creator", "") or g.get("dev", "") or "")
     holders = int(float(g.get("holder_count", 0) or 0))
     top10 = float(g.get("top10_holder_rate", 0) or 0)
