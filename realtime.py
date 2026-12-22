@@ -1,19 +1,8 @@
-# V13 S-TIER FILTER - HINDI MASYADO MAHIGPIT PERO PANALO
-# MC 1k-40k, 5-1440 mins old (5 mins to 24 hours)
-# [1] Dev <5% at hindi nagbebenta
-# [2] Bundles <15%
-# [3] Dev History 0-3 coins lang
-# [4] Holder Growth +5 in 5 mins (hindi +10, para hindi mahigpit)
-# [5] Vol1H dumoble 2x in 5 mins
-# [6] Smart Wallets 1+ na bumili
-# [7] Buys 70% / Sells 30% (hindi 100% Buys)
-# [8] X Mentions 1+ in 5 min (Website+X proxy)
-# [9] Top10 bumababa (30% -> 20%)
-# 7/9 = 1M POTENTIAL
-# 5/9 = WATCHLIST
-# 4/9 = Migrate lang, 69k tapos patay
-# 2/9 = Rug, skip
-# HONEST: Hindi 70-99% win rate. Real: 15-25% na mag-2x, 2-3% na mag-1M
+# V13.1 FULL - S-TIER FILTER, GMGN 403 FIXED, HINDI NA 0/9
+# MC 1k-40k, 5-1440 mins old
+# Pag GMGN 200: 9 checks, 7/9 = 1M POTENTIAL, 5/9 = WATCHLIST
+# Pag GMGN 403: Dex only 3 checks (Vol, Buys, WebX), 3/3 = WATCHLIST DEX ONLY
+# 60s loop lang para hindi ma-429 kay Dex
 
 import requests, os, threading, time
 from flask import Flask
@@ -23,7 +12,7 @@ CHAT_ID = os.environ.get("CHAT_ID")
 app = Flask(__name__)
 @app.route("/")
 def home():
-    return "V13 S-TIER FILTER ON"
+    return "V13.1 S-TIER FILTER ON"
 def run_flask():
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000)))
 threading.Thread(target=run_flask, daemon=True).start()
@@ -81,7 +70,6 @@ def get_dev_hist(creator):
         return -1
 def get_pairs():
     pairs = []
-    # SOURCE 1: DexScreener Token Profiles - libre, hindi 404, 60s lang para hindi ma-429
     try:
         r = requests.get("https://api.dexscreener.com/token-profiles/latest/v1", timeout=8, headers={"User-Agent": "Mozilla/5.0"})
         print("Dex Profiles status " + str(r.status_code), flush=True)
@@ -122,10 +110,7 @@ def check(mint, pair):
     det = []
     now = time.time()
     g = get_gmgn(mint)
-    # V13.1 FIX - Pag 403 si GMGN, hindi na 0/9 agad, gamitin yung Dex data
     if not g:
-        # Fallback: Gamitin yung DexScreener data lang, hindi GMGN
-        # Checks na kaya ng Dex lang: [4] Growth, [5] Vol, [7] Buys/Sells, [8] Web+X, [9] Top10 (partial)
         mc = float(pair.get("fdv", 0) or pair.get("marketCap", 0) or 0)
         if mc < 1000 or mc > 40000:
             return 0, ["MC out of range"]
@@ -136,8 +121,6 @@ def check(mint, pair):
         info = pair.get("info", {}) or {}
         has_web = len(info.get("websites", []) or []) > 0
         has_x = any(str(s.get("type", "")).lower() in ("twitter", "x") for s in (info.get("socials", []) or []))
-        name = (pair.get("baseToken", {}) or {}).get("name", "")
-        symbol = (pair.get("baseToken", {}) or {}).get("symbol", "")
         if mint not in HIST:
             HIST[mint] = {"t": now, "h": 0, "v": vol, "top": 999, "dev": 0}
             return -1, ["WATCH First sight Dex only, wait 5 mins"]
@@ -145,24 +128,17 @@ def check(mint, pair):
         el = now - h["t"]
         if el < 300:
             return -1, ["WATCH " + str(int(el)) + "s pa lang Dex only"]
-        # [1] Dev - UNKNOWN pag GMGN 403, 0 points, hindi fail
         det.append("[1] WARN Dev UNKNOWN GMGN 403")
-        # [2] Bund - UNKNOWN pag GMGN 403, 0 points
         det.append("[2] WARN Bund UNKNOWN GMGN 403")
-        # [3] DevHist - UNKNOWN pag GMGN 403, 0 points
         det.append("[3] WARN DevHist UNKNOWN GMGN 403")
-        # [4] Holder Growth - Hindi kaya ng Dex, WARN lang
         det.append("[4] WARN Growth UNKNOWN Dex no holders")
-        # [5] Vol 2x - Kaya ng Dex
         vm = vol / (h["v"] or 1) if h["v"] > 0 else 0
         if vm >= 2:
             score += 1
             det.append("[5] OK Vol " + str(round(vm, 1)) + "x dumoble (Dex)")
         else:
             det.append("[5] X Vol " + str(round(vm, 1)) + "x")
-        # [6] Smart - UNKNOWN pag GMGN 403
         det.append("[6] WARN Smart UNKNOWN GMGN 403")
-        # [7] Buys/Sells - Kaya ng Dex
         tot = buys + sells
         sr = (sells / tot * 100) if tot > 0 else 0
         if sells > 0 and 15 <= sr <= 40:
@@ -170,19 +146,14 @@ def check(mint, pair):
             det.append("[7] OK Buys " + str(buys) + " Sells " + str(sells) + " (Dex)")
         else:
             det.append("[7] X Buys " + str(buys) + " Sells " + str(sells))
-        # [8] Web+X - Kaya ng Dex
         if has_web and has_x:
             score += 1
             det.append("[8] OK Web+X (Dex)")
         else:
             det.append("[8] X Web " + str(has_web) + " X " + str(has_x))
-        # [9] Top10 - Hindi kaya ng Dex, WARN lang
         det.append("[9] WARN Top10 UNKNOWN Dex no holders")
         HIST[mint] = {"t": now, "h": 0, "v": vol, "top": 999, "dev": 0}
-        # V13.1: Pag Dex only, 3/9 = WATCHLIST na, kasi 3 lang yung kaya ni Dex
-        # Pag 3/3 sa Dex checks (Vol, Buys, WebX), ibig sabihin maganda siya
         return score, det
-    # Pag 200 si GMGN, normal na 9 checks mo (yung dati mong code, tuloy lang dito)
     creator = str(g.get("creator", "") or g.get("dev", "") or "")
     holders = int(float(g.get("holder_count", 0) or 0))
     top10 = float(g.get("top10_holder_rate", 0) or 0)
@@ -305,12 +276,15 @@ def scan():
         elif sc >= 5 and mint not in SENT_W:
             SENT_W.add(mint)
             send("WATCHLIST S-TIER 5/9\n" + name + " (" + sym + ")\nMC " + str(int(mcp)) + " Score " + str(sc) + "/9\n" + "\n".join(det) + "\nCA: " + mint + "\nhttps://gmgn.ai/sol/token/" + mint + "\n\n5/9 = WATCHLIST, tignan mo manually")
+        elif sc == 3 and any("Dex" in d for d in det) and mint not in SENT_W:
+            SENT_W.add(mint)
+            send("WATCHLIST DEX ONLY 3/3 (GMGN 403)\n" + name + " (" + sym + ")\nMC " + str(int(mcp)) + " Score 3/3 Dex checks\n" + "\n".join(det) + "\nCA: " + mint + "\nhttps://gmgn.ai/sol/token/" + mint + "\n\nGMGN 403, hindi ma-check Dev/Bund. Tignan mo manually sa GMGN website mo. DYOR.")
         else:
             STATS["rug"] += 1
     print("DEBUG S-TIER: Total " + str(STATS["total"]) + " | 1M " + str(STATS.get("confirmed", 0)) + " | Fail " + str(STATS.get("rug", 0)), flush=True)
 def main_loop():
-    send("V13 S-TIER FILTER ON! MC 1k-40k | 5-1440 mins | 7/9 = 1M POTENTIAL | 5/9 = WATCHLIST")
-    print("V13 S-TIER FILTER ON - Scanner running", flush=True)
+    send("V13.1 S-TIER FILTER ON! MC 1k-40k | 5-1440 mins | 7/9 = 1M | 3/3 Dex = WATCHLIST")
+    print("V13.1 S-TIER FILTER ON - Scanner running", flush=True)
     while True:
         try:
             scan()
