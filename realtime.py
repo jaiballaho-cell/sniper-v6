@@ -1,8 +1,8 @@
-# V12.3 COMBO FIXED - BAGONG SOURCE, HINDI NA PUMP.FUN
-# Pump V3 404 na, Pump V2 530 na, Dex search 429 na
-# BAGONG SOURCE: DexScreener Token Profiles (libre, hindi 404, hindi 530)
-# EARLY: 15s (hindi 5s, para hindi ma-429), 1k-10k, 3 checks
-# CONFIRM: 60s, 5k-40k, 11 checks -> 8/11 = 1M, 6/11 = WATCHLIST
+# V12.4 COMBO FIXED - GMGN NEW TOKENS, HINDI NA DEXSCREENER
+# Dex 429 na kasi naka-ban yung Render IP mo ng 1 hour
+# BAGONG SOURCE: GMGN New Tokens (libre, hindi 429, hindi 404)
+# EARLY: 30s (hindi 15s, para hindi ma-ban ulit), 1k-10k, 3 checks
+# CONFIRM: 60s, 5k-40k, 11 checks
 
 import requests, os, threading, time, re
 from flask import Flask
@@ -12,7 +12,7 @@ CHAT_ID = os.environ.get("CHAT_ID")
 app = Flask(__name__)
 @app.route("/")
 def home():
-    return "V12.3 COMBO FIXED ON"
+    return "V12.4 COMBO FIXED ON"
 def run_flask():
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000)))
 threading.Thread(target=run_flask, daemon=True).start()
@@ -23,7 +23,6 @@ HIST = {}
 SENT_E = set()
 SENT_C = set()
 SENT_W = set()
-LAST_DEX_CALL = [0]
 def send(m):
     if not BOT_TOKEN or not CHAT_ID:
         return
@@ -109,63 +108,78 @@ def check_narrative(name, symbol):
         return True, "Narrative OK readable " + str(name)
     return False, "Narrative WEAK " + str(name)
 def get_pairs():
-    # V12.3: DexScreener Token Profiles lang, hindi na Pump.fun, hindi na Dex Search
-    # Token Profiles = latest tokens, libre, hindi 404, hindi 530, hindi 429 pag 15s ka lang
+    # V12.4: GMGN New Tokens lang, hindi na Dex, hindi na Pump.fun
     pairs = []
-    # Rate limit guard - huwag tawagan si Dex pag <10s pa lang yung huling tawag
-    now = time.time()
-    if now - LAST_DEX_CALL[0] < 10:
-        wait = 10 - (now - LAST_DEX_CALL[0])
-        print("Dex guard wait " + str(int(wait)) + "s para hindi ma-429", flush=True)
-        time.sleep(wait)
-    LAST_DEX_CALL[0] = time.time()
     try:
-        r = requests.get("https://api.dexscreener.com/token-profiles/latest/v1", timeout=8, headers={"User-Agent": "Mozilla/5.0"})
-        print("Dex Profiles status " + str(r.status_code) + " len " + str(len(r.text)), flush=True)
+        r = requests.get("https://gmgn.ai/api/v1/tokens/sol/new?limit=50", timeout=8, headers={"User-Agent": "Mozilla/5.0"})
+        print("GMGN New status " + str(r.status_code) + " len " + str(len(r.text)), flush=True)
         if r.status_code == 429:
-            print("Dex 429, wait 30s, retry next loop", flush=True)
+            print("GMGN 429, wait next loop", flush=True)
             return []
-        if r.status_code == 200 and r.text.strip().startswith("["):
-            profs = r.json()
-            print("Dex Profiles count " + str(len(profs)), flush=True)
-            for pr in profs[:30]:
-                if not isinstance(pr, dict):
+        if r.status_code == 200 and r.text.strip().startswith("{"):
+            d = r.json()
+            lst = d.get("data", []) or d.get("tokens", []) or d.get("list", []) or []
+            if isinstance(lst, dict):
+                lst = lst.get("tokens", []) or []
+            print("GMGN New count " + str(len(lst)), flush=True)
+            for c in lst[:50]:
+                if not isinstance(c, dict):
                     continue
-                if str(pr.get("chainId", "")) != "solana":
-                    continue
-                mint = pr.get("tokenAddress", "") or ""
+                mint = c.get("address", "") or c.get("mint", "") or c.get("token", "") or ""
                 if not mint:
                     continue
-                # Kunin yung pair info para sa MC, Vol, Buys/Sells
+                name = c.get("name", "") or c.get("symbol", "")
+                sym = c.get("symbol", "") or c.get("ticker", "")
+                mcv = 0
+                for k in ["market_cap", "marketCap", "fdv", "usd_market_cap", "mc"]:
+                    v = c.get(k, 0) or 0
+                    try:
+                        if float(v) > 0:
+                            mcv = float(v)
+                            break
+                    except Exception:
+                        continue
+                vol = 0
                 try:
-                    r2 = requests.get("https://api.dexscreener.com/latest/dex/tokens/" + mint, timeout=8, headers={"User-Agent": "Mozilla/5.0"})
-                    if r2.status_code != 200:
-                        continue
-                    d2 = r2.json()
-                    plist = d2.get("pairs", []) or []
-                    if not plist:
-                        continue
-                    # Kunin yung pinaka-liquid na pair
-                    plist = sorted(plist, key=lambda x: float(x.get("liquidity", {}).get("usd", 0) or 0), reverse=True)
-                    p = plist[0]
-                    pairs.append(p)
-                except Exception as e:
-                    print("Dex pair fail " + str(e), flush=True)
-                    continue
-            print("Source pairs total " + str(len(pairs)) + " from Dex Profiles", flush=True)
+                    vol = float(c.get("volume_24h", 0) or c.get("volume", 0) or 0)
+                except Exception:
+                    vol = 0
+                pairs.append({"dexId": "pumpfun", "baseToken": {"address": mint, "name": name, "symbol": sym}, "fdv": mcv, "volume": {"h1": vol / 24 if vol > 0 else 0}, "txns": {"h1": {"buys": int(c.get("buy_count", 0) or 0), "sells": int(c.get("sell_count", 0) or 0)}}, "info": {"websites": [{"url": c.get("website", "")}] if c.get("website") else [], "socials": [{"type": "twitter", "url": c.get("twitter", "")}] if c.get("twitter") else []}})
+            print("Source pairs total " + str(len(pairs)) + " from GMGN New", flush=True)
             return pairs
         else:
-            print("Dex Profiles not JSON array, skip", flush=True)
+            print("GMGN New not JSON, skip", flush=True)
     except Exception as e:
-        print("Dex Profiles fail " + str(e), flush=True)
+        print("GMGN New fail " + str(e), flush=True)
+    # Fallback: GMGN Trending, pag 0 yung New
+    if len(pairs) == 0:
+        try:
+            r = requests.get("https://gmgn.ai/api/v1/tokens/sol/trending?limit=50", timeout=8, headers={"User-Agent": "Mozilla/5.0"})
+            print("GMGN Trending status " + str(r.status_code), flush=True)
+            if r.status_code == 200:
+                d = r.json()
+                lst = d.get("data", []) or []
+                print("GMGN Trending count " + str(len(lst)), flush=True)
+                for c in lst[:50]:
+                    if not isinstance(c, dict):
+                        continue
+                    mint = c.get("address", "") or c.get("mint", "") or ""
+                    if not mint:
+                        continue
+                    mcv = 0
+                    try:
+                        mcv = float(c.get("market_cap", 0) or c.get("fdv", 0) or 0)
+                    except Exception:
+                        mcv = 0
+                    pairs.append({"dexId": "pumpfun", "baseToken": {"address": mint, "name": c.get("name", ""), "symbol": c.get("symbol", "")}, "fdv": mcv, "volume": {"h1": 0}, "txns": {"h1": {"buys": 0, "sells": 0}}, "info": {"websites": [], "socials": []}})
+                print("Source pairs total " + str(len(pairs)) + " from GMGN Trending", flush=True)
+        except Exception as e:
+            print("GMGN Trending fail " + str(e), flush=True)
     print("Source pairs total " + str(len(pairs)), flush=True)
     return pairs
 def scan_early():
     pairs = get_pairs()
     for p in pairs:
-        if str(p.get("dexId", "")).lower() not in ("pumpfun", "pump.fun", "pumpswap", "raydium", "orca"):
-            # Dex Profiles, minsan Raydium na siya pag migrated na, ok pa rin
-            pass
         mint = (p.get("baseToken", {}) or {}).get("address", "")
         if not mint or mint in SENT_E or mint in SEEN_E:
             continue
@@ -195,7 +209,7 @@ def scan_early():
         STATS["early_alert"] += 1
         is_tr = any(k in (str(name) + " " + str(sym)).lower() for k in ["trump", "maga", "elon", "doge", "pepe", "bonk", "ai", "agent", "meme", "cat", "dog"])
         tag = "VIP TRENDING" if is_tr else "EARLY"
-        send(tag + " ALERT - " + name + " (" + sym + ")\nMC " + str(int(mcp)) + " - 15 seconds pa lang!\n3/3 pumasa: Dev " + str(round(dev, 1)) + "% Bund " + str(round(bund, 1)) + "% DevHist " + str(dc) + "\nCA: " + mint + "\nhttps://gmgn.ai/sol/token/" + mint + "\n\nI-watchlist mo, hintayin mag-15k para sa CONFIRM.")
+        send(tag + " ALERT - " + name + " (" + sym + ")\nMC " + str(int(mcp)) + " - 30 seconds pa lang!\n3/3 pumasa: Dev " + str(round(dev, 1)) + "% Bund " + str(round(bund, 1)) + "% DevHist " + str(dc) + "\nCA: " + mint + "\nhttps://gmgn.ai/sol/token/" + mint + "\n\nI-watchlist mo, hintayin mag-15k para sa CONFIRM.")
         print("EARLY " + sym + " MC " + str(int(mcp)) + " 3/3", flush=True)
     print("DEBUG EARLY: Total " + str(STATS["early_total"]) + " | Alert " + str(STATS.get("early_alert", 0)), flush=True)
 def check_confirm(mint, pair):
@@ -340,7 +354,7 @@ def loop_early():
             scan_early()
         except Exception as e:
             print("Early loop fail " + str(e), flush=True)
-        time.sleep(15)
+        time.sleep(30)
 def loop_confirm():
     while True:
         try:
@@ -349,8 +363,8 @@ def loop_confirm():
             print("Confirm loop fail " + str(e), flush=True)
         time.sleep(60)
 def main_loop():
-    send("V12.3 COMBO FIXED ON! Dex Profiles + 15s EARLY + 60s CONFIRM")
-    print("V12.3 COMBO FIXED ON - 2 scanners running", flush=True)
+    send("V12.4 COMBO FIXED ON! GMGN New + 30s EARLY + 60s CONFIRM")
+    print("V12.4 COMBO FIXED ON - 2 scanners running", flush=True)
     threading.Thread(target=loop_early, daemon=True).start()
     threading.Thread(target=loop_confirm, daemon=True).start()
     while True:
