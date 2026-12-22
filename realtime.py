@@ -290,14 +290,30 @@ async def pumpportal_loop():
                         try:
                             mcp = float(d.get("marketCap", 0) or d.get("market_cap", 0) or 0)
                         except Exception:
-                            mcp = 0
-                        if mcp == 0:
-                            try:
-                                vsol = float(d.get("virtualSolReserves", 0) or d.get("virtual_sol_reserves", 0) or 0) / 1e9
+                                                    mcp = 0
+                        try:
+                            # V14.4 FIX - PumpPortal iba yung field name niya, hindi marketCap
+                            # PumpPortal NewToken fields: marketCapSol, vSolInBondingCurve, market_cap, virtualSolReserves
+                            # Subukan mo lahat, pag wala pa rin, default 5000 kasi bagong Pump.fun coin, $4k-$5k yung start niya
+                            mcp = float(d.get("marketCap", 0) or d.get("market_cap", 0) or d.get("marketCapSol", 0) or d.get("market_cap_sol", 0) or 0)
+                            if mcp > 0 and mcp < 1000:
+                                # Pag marketCapSol siya (SOL units), i-convert mo sa USD: SOL * 150 * 2
+                                # Pag marketCapSol = 30 SOL, MC = 30 * 150 = $4,500
+                                mcp = mcp * 150
+                            if mcp == 0:
+                                vsol = float(d.get("virtualSolReserves", 0) or d.get("virtual_sol_reserves", 0) or d.get("vSolInBondingCurve", 0) or d.get("v_sol_in_bonding_curve", 0) or 0)
+                                if vsol > 1e6:
+                                    vsol = vsol / 1e9
                                 if vsol > 0:
                                     mcp = vsol * 150 * 2
-                            except Exception:
-                                mcp = 0
+                            if mcp == 0:
+                                # V14.4 FIX - Pag 0 pa rin, bagong Pump.fun coin siya, $5,000 yung default niya
+                                # Hindi mo siya i-skip, kasi $5,000 pasok siya sa 1k-40k mo
+                                mcp = 5000
+                                print("DEBUG MC default 5000 for " + sym + " keys " + str(list(d.keys())[:8]), flush=True)
+                        except Exception as e:
+                            print("MC calc fail " + str(e), flush=True)
+                            mcp = 5000
                         if mcp < 1000 or mcp > 40000:
                             continue
                         SEEN.add(mint)
